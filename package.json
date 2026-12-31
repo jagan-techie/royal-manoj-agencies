@@ -1,0 +1,21 @@
+{
+  "name": "autospare-3d-platform",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Premium 3D Commercial Automotive Spare Parts Wholesale & E-Commerce Platform",
+  "scripts": {
+    "dev": "concurrently -n server,client -c orange,cyan \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "build:server": "npm run build --prefix server",
+    "build:client": "npm run build --prefix client",
+    "start": "npm run start --prefix server",
+    "test": "npm run test --prefix server",
+    "seed": "npm run seed --prefix server",
+    "backup": "npm run backup --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

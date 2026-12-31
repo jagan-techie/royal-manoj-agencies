@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+<link rel="icon" type="image/png" href="%BASE_URL%images/favicon.png?v=2">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Royal Manoj Agencies | Bolero, Eicher & Heavy Truck Spare Parts Wholesale</title>
+    <meta
+      name="description"
+      content="Royal Manoj Agencies — Trusted wholesale and retail automobile spare parts for Mahindra Bolero Pickup, Eicher trucks, and heavy-duty lorries. Explore 3D assemblies, OEM part compatibility, and bulk quotations."
+    />
+    <meta
+      name="keywords"
+      content="Royal Manoj Agencies, Bolero spare parts, Bolero Pickup parts, Eicher truck spare parts, heavy lorry parts, commercial vehicle spare parts wholesale, OEM automobile components"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Royal Manoj Agencies — 3D Automotive Spare Parts & Wholesale" />
+    <meta
+      property="og:description"
+      content="Royal Manoj Agencies supplies precision spare parts for Mahindra Bolero, Eicher commercial trucks, and heavy lorries. Wholesale tier pricing and instant quotations."
+    />
+    <meta name="theme-color" content="#060B16" />
+    <script>
+      // Prevent flash of wrong theme before React hydrates (saved choice or OS preference)
+      try {
+        var savedTheme = localStorage.getItem('rma_theme');
+        var resolved =
+          savedTheme === 'light' || savedTheme === 'dark'
+            ? savedTheme
+            : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark';
+        document.documentElement.setAttribute('data-theme', resolved);
+        document.documentElement.classList.toggle('light', resolved === 'light');
+        document.documentElement.classList.toggle('dark', resolved === 'dark');
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#060B16] text-[#F7F5EF] antialiased selection:bg-[#F49B5A]/30 selection:text-[#F7F5EF]">
+    <div id="root"></div>
+    <script>
+      // Restore clean SPA URL redirected from 404.html on GitHub Pages.
+      (function (l) {
+        if (l.search[1] === '/') {
+          var decoded = l.search.slice(1).split('&').map(function (s) {
+            return s.replace(/~and~/g, '&');
+          }).join('?');
+          window.history.replaceState(null, null, l.pathname.slice(0, -1) + decoded + l.hash);
+        }
+      })(window.location);
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

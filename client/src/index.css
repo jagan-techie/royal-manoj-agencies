@@ -1,0 +1,706 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme="dark"] {
+  --background: #060b16;
+  --surface: #0e172b;
+  --surface-secondary: #162440;
+  --bg-void: #060b16;
+  --bg-surface: #0e172b;
+  --bg-elevated: #162440;
+  --bg-glass: rgba(14, 23, 43, 0.86);
+  --accent: #f49b5a;
+  --accent-primary: #f49b5a;
+  --accent-hover: #f8b17c;
+  --accent-deep: #d4783a;
+  --text-primary: #f7f5ef;
+  --text-secondary: #96a5bd;
+  --text-muted: #6c7d99;
+  --border: rgba(204, 213, 227, 0.1);
+  --border-subtle: rgba(204, 213, 227, 0.1);
+  --border-strong: rgba(244, 155, 90, 0.34);
+  --input-bg: #0a1224;
+  --footer-bg: #040812;
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-void);
+    color: var(--text-primary);
+    font-family: Inter, 'Noto Sans Telugu', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  html:lang(te),
+  html:lang(te) .font-display,
+  html:lang(te) h1,
+  html:lang(te) h2,
+  html:lang(te) h3,
+  html:lang(te) .uppercase {
+    font-family: 'Noto Sans Telugu', 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    letter-spacing: 0 !important;
+    word-spacing: 0.08em;
+  }
+
+  html:lang(hi),
+  html:lang(hi) .font-display,
+  html:lang(hi) h1,
+  html:lang(hi) h2,
+  html:lang(hi) h3,
+  html:lang(hi) .uppercase {
+    font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    letter-spacing: 0 !important;
+    word-spacing: 0.08em;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: var(--bg-void);
+    background-image: radial-gradient(ellipse 90% 55% at 50% -10%, rgba(28, 50, 96, 0.42), transparent 62%);
+    background-attachment: fixed;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    word-spacing: 0.02em;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+    letter-spacing: 0.01em;
+    word-spacing: 0.1em;
+    line-height: 1.2;
+  }
+
+  h1.uppercase,
+  h2.uppercase,
+  h3.uppercase,
+  .font-display.uppercase {
+    letter-spacing: 0.045em;
+    word-spacing: 0.16em;
+  }
+
+  p,
+  li {
+    word-spacing: 0.025em;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #060b16;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #233352;
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #d4783a;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    background: linear-gradient(180deg, rgba(20, 33, 61, 0.94) 0%, rgba(12, 20, 38, 0.94) 100%);
+    border: 1px solid rgba(244, 155, 90, 0.18);
+    box-shadow: 0 20px 48px -12px rgba(2, 6, 18, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  @media (min-width: 768px) {
+    .glass-panel {
+      background: linear-gradient(180deg, rgba(20, 33, 61, 0.84) 0%, rgba(11, 19, 36, 0.84) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow:
+        0 24px 56px -16px rgba(2, 6, 18, 0.78),
+        inset 0 1px 0 rgba(252, 208, 173, 0.12);
+    }
+  }
+
+  .mobile-scroll-x {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mobile-scroll-x::-webkit-scrollbar {
+    display: none;
+  }
+
+  .card-surface {
+    background: linear-gradient(180deg, #101b33 0%, #0c1426 100%);
+    border: 1px solid rgba(204, 213, 227, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  .card-surface-hover {
+    @apply transition-all duration-200 ease-out;
+  }
+  .card-surface-hover:hover {
+    background: linear-gradient(180deg, #162442 0%, #101b33 100%);
+    border-color: rgba(244, 155, 90, 0.5);
+    box-shadow:
+      0 20px 42px -14px rgba(2, 6, 18, 0.82),
+      0 0 0 1px rgba(244, 155, 90, 0.14),
+      inset 0 1px 0 rgba(252, 208, 173, 0.14);
+  }
+
+  .carbon-backdrop {
+    background-color: #081020;
+    background-image:
+      radial-gradient(ellipse 75% 65% at 85% 20%, rgba(244, 155, 90, 0.1), transparent 55%),
+      radial-gradient(ellipse 70% 60% at 10% 80%, rgba(30, 58, 118, 0.34), transparent 60%),
+      linear-gradient(rgba(244, 155, 90, 0.024) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(244, 155, 90, 0.024) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
+  }
+
+  .text-gradient-metallic {
+    background: linear-gradient(180deg, #ffffff 0%, #cbd5e6 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .text-gradient-orange,
+  .text-gradient-gold {
+    background: linear-gradient(135deg, #fcd0ad 0%, #f49b5a 55%, #d4783a 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    padding-bottom: 0.08em;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-[13px] font-semibold tracking-[-0.01em] text-[#060B16] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+    background: linear-gradient(135deg, #fcd0ad 0%, #f49b5a 48%, #dc7f40 100%);
+    box-shadow: 0 1px 0 rgba(255, 245, 236, 0.55) inset, 0 8px 22px -6px rgba(244, 155, 90, 0.42);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #fde0c8 0%, #f8b17c 50%, #e58b4e 100%);
+    box-shadow: 0 1px 0 rgba(255, 250, 244, 0.65) inset, 0 10px 26px -6px rgba(248, 177, 124, 0.5);
+  }
+  .btn-primary:active:not(:disabled) {
+    background: #d4783a;
+    transform: translateY(0.5px);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-[#CCD5E3]/[0.16] bg-[#13203B]/60 px-5 py-2.5 text-[13px] font-medium tracking-[-0.01em] text-[#F7F5EF] transition-all duration-150 hover:border-[#F49B5A]/55 hover:bg-[#19294B]/80 disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-[13px] font-medium text-[#96A5BD] transition-colors hover:bg-[#162440]/60 hover:text-[#F7F5EF];
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-[#CCD5E3]/[0.14] bg-[#0A1224] px-3.5 py-2.5 text-base text-[#F7F5EF] placeholder:text-[#6C7D99] transition-colors focus:border-[#F49B5A] focus:outline-none focus:ring-2 focus:ring-[#F49B5A]/25 sm:text-[13px];
+  }
+
+  .label-field {
+    @apply mb-1.5 block text-[11px] font-medium text-[#96A5BD];
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes hotspot-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  75% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+.hotspot-ring {
+  animation: hotspot-pulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hotspot-ring {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* =====================================================================
+   BRUSHED TITANIUM MIST & DEEP NAVY + COPPER — LIGHT THEME
+   (:root[data-theme="light"] / html.light)
+   Dark mode (Midnight Royal Navy + Light Orange) stays 100% intact.
+
+   Light Design Tokens (Zero stark white!):
+     --background:          #DDE3EA (Brushed Titanium Mist)
+     --surface:             #E7ECF2 (Frosted Cloud Silver)
+     --surface-secondary:   #CFD7E2 (Soft Steel Blue-Grey)
+     --input-bg:            #EEF2F6 (Soft Pearl Mist)
+     --footer-bg:           #C5CEDB (Architectural Slate Mist)
+     --border:              #B9C3D0 (Brushed Aluminum Hairline)
+     --text-primary:        #111C2D (Deep Executive Midnight — >11:1)
+     --text-secondary:      #2E3C50 (Dark Slate Blue — >7.4:1)
+     --text-muted:          #49586E (Steel Slate — >5.2:1)
+     --accent:              #CF5C14 (Metallic Burnt Copper)
+     --accent-hover:        #B54D0D (Deep Terracotta Copper)
+   ===================================================================== */
+
+:root[data-theme="light"],
+html.light {
+  --background: #dde3ea;
+  --surface: #e7ecf2;
+  --surface-secondary: #cfd7e2;
+  --bg-void: #dde3ea;
+  --bg-surface: #e7ecf2;
+  --bg-elevated: #cfd7e2;
+  --bg-glass: rgba(231, 236, 242, 0.94);
+  --accent: #cf5c14;
+  --accent-primary: #cf5c14;
+  --accent-hover: #b54d0d;
+  --accent-deep: #963f0a;
+  --text-primary: #111c2d;
+  --text-secondary: #2e3c50;
+  --text-muted: #49586e;
+  --border: #b9c3d0;
+  --border-subtle: #b9c3d0;
+  --border-strong: rgba(207, 92, 20, 0.45);
+  --input-bg: #eef2f6;
+  --footer-bg: #c5cedb;
+  color-scheme: light;
+}
+
+:root[data-theme="light"] body,
+html.light body {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse 85% 50% at 50% -10%, rgba(207, 92, 20, 0.08), transparent 62%),
+    radial-gradient(ellipse 65% 45% at 95% 40%, rgba(17, 28, 45, 0.05), transparent 60%);
+  color: var(--text-primary);
+}
+
+html.light ::-webkit-scrollbar-track {
+  background: #cfd7e2;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #98a6b8;
+}
+html.light ::-webkit-scrollbar-thumb:hover {
+  background: #cf5c14;
+}
+
+/* Global Frosted Cloud Silver Navigation Bar */
+html.light .site-navbar {
+  background: rgba(231, 236, 242, 0.94) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid #b9c3d0 !important;
+  box-shadow: 0 6px 22px -12px rgba(17, 28, 45, 0.16) !important;
+}
+
+/* Core Component Surfaces */
+html.light .glass-panel:not(.preserve-dark):not(.preserve-dark *) {
+  background: linear-gradient(180deg, rgba(238, 242, 246, 0.96) 0%, rgba(225, 231, 239, 0.95) 100%);
+  border: 1px solid #b9c3d0;
+  box-shadow:
+    0 12px 28px -14px rgba(17, 28, 45, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+html.light .card-surface:not(.preserve-dark):not(.preserve-dark *) {
+  background: linear-gradient(180deg, #ebf0f5 0%, #e1e7ef 100%);
+  border: 1px solid #bcc6d3;
+  box-shadow:
+    0 4px 12px -6px rgba(17, 28, 45, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+html.light .card-surface-hover:not(.preserve-dark):not(.preserve-dark *):hover {
+  background: linear-gradient(180deg, #f2f5f9 0%, #e7ecf2 100%);
+  border-color: rgba(207, 92, 20, 0.62);
+  box-shadow:
+    0 14px 30px -12px rgba(17, 28, 45, 0.18),
+    0 0 0 1px rgba(207, 92, 20, 0.16);
+}
+
+html.light .carbon-backdrop:not(.preserve-dark) {
+  background-color: var(--surface-secondary);
+  background-image:
+    radial-gradient(ellipse 75% 60% at 85% 20%, rgba(207, 92, 20, 0.08), transparent 58%),
+    linear-gradient(rgba(17, 28, 45, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(17, 28, 45, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 64px 64px, 64px 64px;
+}
+
+/* Neutral brushed steel image frame */
+html.light .product-thumb-frame {
+  background-color: #d3dbe5 !important;
+  border-color: #b9c3d0 !important;
+}
+
+/* Typography Gradients */
+html.light .text-gradient-metallic:not(.preserve-dark):not(.preserve-dark *) {
+  background: linear-gradient(180deg, #111c2d 0%, #37485f 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+html.light .text-gradient-orange,
+html.light .text-gradient-gold {
+  background: linear-gradient(135deg, #b54d0d 0%, #d8671c 60%, #963f0a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+html.light .preserve-dark .text-gradient-orange,
+html.light .preserve-dark .text-gradient-gold {
+  background: linear-gradient(135deg, #fcd0ad 0%, #f49b5a 55%, #d4783a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Buttons */
+html.light .btn-primary {
+  color: #f8fafc;
+  background: linear-gradient(135deg, #dc6b1e 0%, #c4540f 60%, #a64308 100%);
+  box-shadow: 0 6px 16px -4px rgba(196, 84, 15, 0.45);
+}
+html.light .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #e5772a 0%, #cf5c14 60%, #b54d0d 100%);
+  color: #f8fafc;
+}
+html.light .btn-primary:active:not(:disabled) {
+  background: #963f0a;
+}
+
+html.light .btn-secondary:not(.preserve-dark):not(.preserve-dark *) {
+  background: #eef2f6;
+  border-color: #b4bfce;
+  color: #111c2d;
+  box-shadow: 0 1px 2px rgba(17, 28, 45, 0.06);
+}
+html.light .btn-secondary:not(.preserve-dark):not(.preserve-dark *):hover {
+  background: #e7dfd6;
+  border-color: #cf5c14;
+  color: #963f0a;
+}
+
+html.light .btn-ghost:not(.preserve-dark):not(.preserve-dark *) {
+  color: #2e3c50;
+}
+html.light .btn-ghost:not(.preserve-dark):not(.preserve-dark *):hover {
+  background: #cfd7e2;
+  color: #111c2d;
+}
+
+/* Forms & Interactive Controls */
+html.light .input-field:not(.preserve-dark):not(.preserve-dark *) {
+  background: var(--input-bg);
+  border-color: #aeb9c8;
+  color: #111c2d;
+}
+html.light .input-field:not(.preserve-dark):not(.preserve-dark *)::placeholder {
+  color: #56667a;
+}
+html.light .input-field:not(.preserve-dark):not(.preserve-dark *):focus {
+  border-color: #cf5c14;
+  background: #f3f6fa;
+  box-shadow: 0 0 0 3px rgba(207, 92, 20, 0.18);
+}
+html.light .input-field:disabled {
+  background: #d3dbe5;
+  color: #5a6a7e;
+  border-color: #b9c3d0;
+}
+
+html.light .label-field:not(.preserve-dark):not(.preserve-dark *) {
+  color: #2e3c50;
+}
+
+html.light select option {
+  background-color: #e7ecf2;
+  color: #111c2d;
+}
+
+html.light input[type="checkbox"],
+html.light input[type="radio"] {
+  accent-color: #cf5c14;
+}
+
+/* Background Hierarchy Mapping (#DDE3EA main, #CFD7E2 secondary, #E7ECF2 elevated) */
+html.light [class*="bg-[#060B16]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#111318]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #dde3ea !important;
+}
+
+html.light [class*="bg-[#040812]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#091122]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#0A1224]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#0A1326]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#0B1426]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#0B1427]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #cfd7e2 !important;
+}
+
+html.light [class*="bg-[#0E172B]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#101C35]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#111D36]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#121D35]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#13203B]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#13223D]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="bg-[#14223E]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #e7ecf2 !important;
+}
+
+/* Footer (#C5CEDB Architectural Slate Mist) */
+html.light footer {
+  background-color: var(--footer-bg) !important;
+  border-top: 1px solid #adb8c7 !important;
+}
+
+/* Soft Banner Gradients outside preserve-dark */
+html.light [class*="from-[#142342]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background: linear-gradient(135deg, #ebf0f5 0%, #cfd7e2 100%) !important;
+}
+html.light [class*="from-[#1C2F54]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background: linear-gradient(135deg, #ede5dc 0%, #d4dce6 100%) !important;
+}
+
+/* Soft slate alpha chips */
+html.light [class*="bg-white/["]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="bg-white/5"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="bg-white/10"]:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: rgba(17, 28, 45, 0.06) !important;
+}
+
+/* Admin Low Stock Alert inner rows */
+html.light .low-stock-row {
+  background-color: #eef2f6 !important;
+  border: 1px solid rgba(180, 83, 9, 0.35) !important;
+}
+
+/* Toast Notifications in Titanium Light Mode */
+html.light .toast-success {
+  background-color: #d6ece4 !important;
+  border-color: #5ea88d !important;
+  color: #0b3b2c !important;
+}
+html.light .toast-error {
+  background-color: #f2d9d9 !important;
+  border-color: #cf7a7a !important;
+  color: #5e1515 !important;
+}
+html.light .toast-info {
+  background-color: #e7ecf2 !important;
+  border-color: #b4bfce !important;
+  color: #111c2d !important;
+}
+html.light .toast-item button {
+  color: #49586e !important;
+}
+html.light .toast-item button:hover {
+  color: #111c2d !important;
+}
+
+/* Modal backdrops */
+html.light .fixed.inset-0 [class*="bg-[#040812]"],
+html.light .fixed.inset-0 .bg-black\/75 {
+  background-color: rgba(17, 28, 45, 0.52) !important;
+}
+
+/* High-Contrast Deep Midnight Ink Hierarchy */
+html.light [class~="text-white"]:not(.preserve-dark):not(.preserve-dark *):not(.btn-primary):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-red-600"]):not([class~="bg-[#F49B5A]"]),
+html.light [class~="text-[#F7F5EF]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#F4F5F7]"]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #111c2d !important;
+}
+
+/* Sign In navbar button — crisp Copper Orange text & icon in Light Mode */
+html.light .nav-signin-btn,
+html.light .nav-signin-btn * {
+  color: #b54d0d !important;
+  border-color: rgba(207, 92, 20, 0.55) !important;
+  background-color: rgba(207, 92, 20, 0.08) !important;
+}
+html.light .nav-signin-btn:hover,
+html.light .nav-signin-btn:hover * {
+  color: #f8fafc !important;
+  background-color: #cf5c14 !important;
+  border-color: #cf5c14 !important;
+}
+
+html.light [class~="hover:text-white"]:not(.preserve-dark):not(.preserve-dark *):not(.btn-primary):not([class*="bg-emerald-6"]):hover {
+  color: #111c2d !important;
+}
+
+html.light [class~="text-[#E5EBF5]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#E4ECF7]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#CCD5E3]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#C9CFD9]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#BCC8DA]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#B4C1D4]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#B0BED2]"]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #1f2e43 !important;
+}
+
+html.light [class~="text-[#96A5BD]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#9EA6B5]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#8B92A0]"]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #334358 !important;
+}
+
+html.light [class~="text-[#6C7D99]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#5B6270]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#555D6B]"]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #49586e !important;
+}
+
+/* Burnished Copper Accent Text — Strong WCAG AA+ Contrast on Mist & Silver */
+html.light [class~="text-[#FCD0AD]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#F8B17C]"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class~="text-[#F49B5A]"]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #a84208 !important;
+}
+
+/* Borders & Dividers (#B9C3D0) */
+html.light [class*="border-white/"]:not(.preserve-dark):not(.preserve-dark *),
+html.light [class*="border-[#CCD5E3]/"]:not(.preserve-dark):not(.preserve-dark *) {
+  border-color: #b9c3d0 !important;
+}
+
+html.light [class*="divide-white/"]:not(.preserve-dark):not(.preserve-dark *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: #b9c3d0 !important;
+}
+
+html.light [class*="hover:border-white/"]:not(.preserve-dark):not(.preserve-dark *):hover {
+  border-color: rgba(207, 92, 20, 0.52) !important;
+}
+
+html.light [class*="border-[#F49B5A]/"]:not(.preserve-dark):not(.preserve-dark *) {
+  border-color: rgba(207, 92, 20, 0.38) !important;
+}
+
+/* Accessible Semantic Status Badges */
+html.light .text-emerald-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-emerald-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #065f46 !important;
+}
+html.light .text-amber-200:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-amber-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-amber-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #8a3f09 !important;
+}
+html.light .text-red-200\/80:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-red-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-red-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #991b1b !important;
+}
+html.light .text-sky-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-sky-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #0c5685 !important;
+}
+
+/* PANDU AI CHATBOT — Frosted Cloud Silver Window + Soft Steel Bubbles + Copper User Bubbles */
+html.light [aria-label="PANDU AI Spare Parts Assistant"] {
+  background-color: #e7ecf2 !important;
+  border-color: #b4bfce !important;
+  box-shadow: 0 24px 64px -16px rgba(17, 28, 45, 0.28) !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header {
+  background: linear-gradient(90deg, #111c2d 0%, #1e2f48 100%) !important;
+  color: #eef2f6 !important;
+  border-bottom: 1px solid #2b3e5b !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header h2,
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header p,
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header button {
+  color: #f4f7fb !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header button:hover {
+  color: #fcd0ad !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] header .text-emerald-300 {
+  color: #6ee7b7 !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] .rounded-bl-sm {
+  background-color: #d5dce6 !important;
+  border-color: #bcc6d3 !important;
+  color: #111c2d !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] .rounded-br-sm {
+  background: #cf5c14 !important;
+  border-color: #b54d0d !important;
+  color: #f8fafc !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] .rounded-br-sm * {
+  color: #f8fafc !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] form {
+  background-color: #cfd7e2 !important;
+  border-top-color: #b9c3d0 !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] form input {
+  background-color: #eef2f6 !important;
+  border-color: #aeb9c8 !important;
+  color: #111c2d !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] code {
+  background-color: #e9dccd !important;
+  color: #8c3605 !important;
+  box-shadow: inset 0 0 0 1px rgba(207, 92, 20, 0.25) !important;
+}
+html.light [aria-label="PANDU AI Spare Parts Assistant"] strong {
+  color: #111c2d !important;
+}
+html.light button[aria-label="Send message"] {
+  background: linear-gradient(135deg, #dc6b1e 0%, #c4540f 100%) !important;
+  color: #f8fafc !important;
+}
+html.light button[aria-label="Open PANDU AI Spare Parts Assistant"] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Active orange tabs/pills stay vivid copper with soft pearl ink */
+html.light [class~="bg-[#F49B5A]"]:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #cf5c14 !important;
+  color: #f8fafc !important;
+}
+html.light [class~="bg-[#F49B5A]"]:not(.preserve-dark):not(.preserve-dark *) * {
+  color: #f8fafc !important;
+}
+
+/* Sticky WhatsApp button stays vivid brand green with crisp white text */
+html.light a.bg-emerald-600,
+html.light a.bg-emerald-600 *,
+html.light a[class*="bg-[#25D366]"],
+html.light a[class*="bg-[#25D366]"] * {
+  color: #f8fafc !important;
+}
+
+/* Admin Chart bars use strong copper gradient */
+html.light [class*="from-[#D4783A]"]:not(.preserve-dark) {
+  background: linear-gradient(180deg, #dc6b1e 0%, #a64308 100%) !important;
+}
+
+/* Smooth transitions when switching themes */
+body,
+.site-navbar,
+.card-surface,
+.glass-panel,
+footer {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease;
+}
