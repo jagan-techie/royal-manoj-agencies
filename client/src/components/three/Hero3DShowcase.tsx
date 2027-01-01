@@ -9,7 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
-  Eye,
+  RotateCcw,
+  Maximize2,
   X,
   MessageCircle,
   Loader2,
@@ -40,7 +41,8 @@ export function Hero3DShowcase() {
   const { settings } = useSiteConfig();
 
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
+  const fullVideoRef = useRef<HTMLVideoElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const phaseRef = useRef<StagePhase>('assembled');
   const hoveringRef = useRef(false);
@@ -54,11 +56,21 @@ export function Hero3DShowcase() {
   const [hoveredPart, setHoveredPart] = useState<string | null>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [showHotspots, setShowHotspots] = useState(false);
+
+  // Inline Studio View hover-to-dismantle state
   const [stagePhase, setStagePhase] = useState<StagePhase>('assembled');
   const [videoReady, setVideoReady] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoError, setVideoError] = useState(false);
+
+  // Full-screen "Assemble View" complete video playback state
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [fullVideoEnded, setFullVideoEnded] = useState(false);
+  const [fullVideoPlaying, setFullVideoPlaying] = useState(false);
+  const [fullVideoBuffering, setFullVideoBuffering] = useState(false);
+  const [fullVideoError, setFullVideoError] = useState(false);
+
   const [hotspotData, setHotspotData] = useState<Record<VehicleHeroKey, Record<string, Product>>>({
     bolero: {},
     eicher: {},
@@ -162,7 +174,23 @@ export function Hero3DShowcase() {
   const currentVehicle = SHOWCASE_VEHICLES[activeIdx];
   const currentProducts = hotspotData[currentVehicle.key] || {};
 
-  // Reset inline video cleanly whenever active vehicle changes or component unmounts
+  const settleInlineToAssembled = useCallback(() => {
+    cancelRaf();
+    hoveringRef.current = false;
+    setShowVideo(false);
+    setIsBuffering(false);
+    setPhase('assembled');
+    const v = inlineVideoRef.current;
+    if (!v) return;
+    v.pause();
+    try {
+      v.currentTime = 0;
+    } catch {
+      // ignore before metadata
+    }
+  }, [cancelRaf, setPhase]);
+
+  // Reset inline video cleanly whenever active vehicle changes or unmounts
   useEffect(() => {
     cancelRaf();
     hoveringRef.current = false;
@@ -171,7 +199,7 @@ export function Hero3DShowcase() {
     setVideoReady(false);
     setVideoError(false);
     setIsBuffering(false);
-    const v = videoRef.current;
+    const v = inlineVideoRef.current;
     if (v) {
       v.pause();
       try {
@@ -185,27 +213,66 @@ export function Hero3DShowcase() {
     };
   }, [currentVehicle.key, cancelRaf, setPhase]);
 
-  const settleToAssembled = useCallback(() => {
-    cancelRaf();
-    setShowVideo(false);
-    setIsBuffering(false);
-    setPhase('assembled');
-    const v = videoRef.current;
-    if (!v) return;
-    v.pause();
-    try {
-      v.currentTime = 0;
-    } catch {
-      // ignore before metadata
+  // Manage full-screen video lifecycle (body scroll lock, Escape key, complete cleanup)
+  useEffect(() => {
+    if (!fullscreenOpen) {
+      const fv = fullVideoRef.current;
+      if (fv) {
+        fv.pause();
+        fv.removeAttribute('src');
+        fv.load();
+      }
+      setFullVideoEnded(false);
+      setFullVideoPlaying(false);
+      setFullVideoBuffering(false);
+      return;
     }
-  }, [cancelRaf, setPhase]);
 
-  // Monitor currentTime at 60fps so the video FREEZES cleanly at peak disassembly (holdTime)
+    setFullVideoEnded(false);
+    setFullVideoError(false);
+    setFullVideoBuffering(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    // Attempt immediate full playback after modal mounts
+    const timer = window.setTimeout(() => {
+      const fv = fullVideoRef.current;
+      if (!fv) return;
+      try {
+        fv.currentTime = 0;
+      } catch {
+        // ignore before metadata
+      }
+      fv.play()
+        .then(() => {
+          setFullVideoPlaying(true);
+          setFullVideoBuffering(false);
+        })
+        .catch(() => setFullVideoBuffering(false));
+    }, 60);
+
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      const fv = fullVideoRef.current;
+      if (fv) {
+        fv.pause();
+      }
+    };
+  }, [fullscreenOpen, currentVehicle.key]);
+
+  // Monitor currentTime at 60fps so inline hover video STOPS right at peak dismantled frame (4.0s)
   const watchHoldFrame = useCallback(
     (holdTime: number) => {
       cancelRaf();
       const tick = () => {
-        const v = videoRef.current;
+        const v = inlineVideoRef.current;
         if (!v || phaseRef.current !== 'exploding') {
           rafRef.current = null;
           return;
@@ -228,16 +295,15 @@ export function Hero3DShowcase() {
     [cancelRaf, setPhase]
   );
 
-  // Play forward from assembled (0s) -> pause & FREEZE at peak exploded frame (~4.0s)
-  const playToExploded = useCallback(async () => {
+  // Play forward from Studio View (0s) -> STOP & HOLD at dismantled view (~4.0s)
+  const playToDismantled = useCallback(async () => {
     if (videoError || !currentVehicle.explodedVideoUrl) return;
-    const v = videoRef.current;
+    const v = inlineVideoRef.current;
     if (!v) return;
 
     const holdTime = currentVehicle.explodeHoldTime;
     if (phaseRef.current === 'exploded') return;
 
-    // If reversing back toward assembled, jump straight back to exploding smoothly
     if (phaseRef.current === 'reassembling') {
       cancelRaf();
       try {
@@ -268,37 +334,43 @@ export function Hero3DShowcase() {
     } catch {
       setIsBuffering(false);
     }
-  }, [videoError, currentVehicle.explodedVideoUrl, currentVehicle.explodeHoldTime, videoReady, cancelRaf, setPhase, watchHoldFrame]);
+  }, [
+    videoError,
+    currentVehicle.explodedVideoUrl,
+    currentVehicle.explodeHoldTime,
+    videoReady,
+    cancelRaf,
+    setPhase,
+    watchHoldFrame,
+  ]);
 
-  // Smoothly return vehicle back to its original assembled state
+  // Smoothly return vehicle back to original assembled Studio View
   const playToAssembled = useCallback(async () => {
     cancelRaf();
-    const v = videoRef.current;
+    const v = inlineVideoRef.current;
     if (!v || !showVideo) {
-      settleToAssembled();
+      settleInlineToAssembled();
       return;
     }
-
     const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 8.0;
-    // If the vehicle has opened far enough, play the actual smooth reassembly half (holdTime -> end)!
     if (v.currentTime >= 1.8 && v.currentTime < dur - 0.15) {
       setPhase('reassembling');
       try {
         await v.play();
       } catch {
-        settleToAssembled();
+        settleInlineToAssembled();
       }
     } else {
-      settleToAssembled();
+      settleInlineToAssembled();
     }
-  }, [cancelRaf, showVideo, setPhase, settleToAssembled]);
+  }, [cancelRaf, showVideo, setPhase, settleInlineToAssembled]);
 
-  // Desktop hover directly on the inline vehicle (NO modal / NO new window)
+  // Desktop hover ON the vehicle -> dismantle & STOP at 4.0s; hover OFF -> back to original Studio View
   const handleVehiclePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse' || isTouchDevice || videoError) return;
+    if (e.pointerType !== 'mouse' || isTouchDevice || videoError || fullscreenOpen) return;
     if (hoveringRef.current) return;
     hoveringRef.current = true;
-    void playToExploded();
+    void playToDismantled();
   };
 
   const handleVehiclePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -307,15 +379,37 @@ export function Hero3DShowcase() {
     void playToAssembled();
   };
 
-  // Click / tap toggle (for touch devices & the inline Interactive 3D View button)
-  const toggleInlineExploded = () => {
+  // Mobile tap toggles inline dismantle hold <-> original assembled view
+  const toggleInlineTap = () => {
     if (videoError) return;
     if (phaseRef.current === 'exploding' || phaseRef.current === 'exploded') {
       hoveringRef.current = false;
       void playToAssembled();
     } else {
-      void playToExploded();
+      void playToDismantled();
     }
+  };
+
+  // Clicking "Assemble View" opens full-screen and plays the COMPLETE 0s->8s video!
+  const openFullscreenAssembleView = () => {
+    settleInlineToAssembled();
+    setSelectedPart(null);
+    setHoveredPart(null);
+    setFullscreenOpen(true);
+  };
+
+  const replayFullscreenVideo = () => {
+    const fv = fullVideoRef.current;
+    if (!fv) return;
+    setFullVideoEnded(false);
+    try {
+      fv.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    fv.play()
+      .then(() => setFullVideoPlaying(true))
+      .catch(() => undefined);
   };
 
   const vName =
@@ -355,7 +449,7 @@ export function Hero3DShowcase() {
     setSelectedPart(null);
   };
 
-  const isExplodedOrOpening = stagePhase === 'exploding' || stagePhase === 'exploded';
+  const isDismantled = stagePhase === 'exploding' || stagePhase === 'exploded';
 
   const activeHotspotKey = selectedPart || hoveredPart;
   const activeHotspotMeta = activeHotspotKey
@@ -460,8 +554,8 @@ export function Hero3DShowcase() {
     );
   };
 
-  // Shared inline vehicle stage: static studio image + inline exploded-view hover/tap video
-  const renderInlineStage = (mobile: boolean) => {
+  // Studio View stage: crisp assembled vehicle normally; hover holds dismantled frame cleanly
+  const renderStudioStage = (mobile: boolean) => {
     const pins = mobile ? currentVehicle.hotspots.slice(0, 5) : currentVehicle.hotspots;
     const edgeMaskStyle = mobile
       ? {
@@ -494,14 +588,14 @@ export function Hero3DShowcase() {
             onClick={(e) => {
               if (mobile || isTouchDevice) {
                 e.stopPropagation();
-                toggleInlineExploded();
+                toggleInlineTap();
               }
             }}
             className={`relative aspect-[16/9] select-none ${
               mobile ? 'w-full touch-manipulation' : 'w-full max-w-[1180px] cursor-pointer'
             }`}
           >
-            {/* Layer 1: Original assembled studio image */}
+            {/* Layer 1: Original assembled Studio View image */}
             <img
               src={currentVehicle.image}
               alt={vName}
@@ -512,10 +606,10 @@ export function Hero3DShowcase() {
               }`}
             />
 
-            {/* Layer 2: Inline exploded-view video (plays 0s->4s and HOLDS on hover; plays 4s->8s back on leave) */}
+            {/* Layer 2: Inline hover video (stops & freezes at peak dismantled frame 4.0s) */}
             {!videoError && (
               <video
-                ref={videoRef}
+                ref={inlineVideoRef}
                 key={currentVehicle.key}
                 src={currentVehicle.explodedVideoUrl}
                 poster={currentVehicle.image}
@@ -540,13 +634,10 @@ export function Hero3DShowcase() {
                   setIsBuffering(false);
                   setShowVideo(true);
                 }}
-                onEnded={() => {
-                  // Only fires after smooth reassembly finishes (holdTime -> end)
-                  settleToAssembled();
-                }}
+                onEnded={() => settleInlineToAssembled()}
                 onError={() => {
                   setVideoError(true);
-                  settleToAssembled();
+                  settleInlineToAssembled();
                 }}
                 className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition-opacity duration-300 ease-out ${
                   showVideo && videoReady ? 'opacity-100' : 'opacity-0'
@@ -554,14 +645,14 @@ export function Hero3DShowcase() {
               />
             )}
 
-            {/* Seamless 4-edge gradient feathering matching exact studio black */}
+            {/* Seamless 4-edge gradient feathering */}
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_52%_52%,transparent_48%,rgba(5,6,9,0.7)_76%,#050609_96%)]" />
             <div className="pointer-events-none absolute inset-y-0 left-0 w-[18%] bg-gradient-to-r from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-y-0 right-0 w-[18%] bg-gradient-to-l from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[14%] bg-gradient-to-b from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[16%] bg-gradient-to-t from-[#050609] to-transparent" />
 
-            {/* Subtle buffering pill while video loads on first hover/tap */}
+            {/* Subtle buffering pill */}
             {isBuffering && !videoError && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                 <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md">
@@ -612,240 +703,176 @@ export function Hero3DShowcase() {
     );
   };
 
-  // ---------------- MOBILE ZERO-OVERLAP INLINE SHOWROOM ----------------
+  // Full-screen video player overlay triggered by clicking "Assemble View"
+  const renderFullscreenOverlay = () => (
+    <AnimatePresence>
+      {fullscreenOpen && (
+        <motion.div
+          key="assemble-fullscreen-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${vName} — ${t('hero.assembleView')}`}
+          className="preserve-dark fixed inset-0 z-[130] flex flex-col bg-[#03050A] overscroll-contain"
+        >
+          {/* Minimal Top Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#050811]/95 px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#F8B17C]">
+                <span className="font-mono">{currentVehicle.indexLabel} / 03</span>
+                <span className="h-px w-4 bg-[#F49B5A]/50" />
+                <span>{t('hero.assembleView')}</span>
+              </div>
+              <h2 className="truncate font-display text-base font-bold text-white sm:text-xl">
+                {vName}
+              </h2>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {!fullVideoError && (
+                <button
+                  type="button"
+                  onClick={replayFullscreenVideo}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#F49B5A]/45 bg-[#F49B5A]/15 px-3.5 text-xs font-semibold text-[#FCD0AD] transition-colors hover:bg-[#F49B5A] hover:text-[#060B16] touch-manipulation"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t('hero.explodedReplay')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFullscreenOpen(false)}
+                aria-label="Close full screen video"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] text-white transition-colors hover:border-[#F49B5A]/60 hover:bg-[#F49B5A]/20 touch-manipulation"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Full-Screen Complete Video Playback Area (0s -> 8s) */}
+          <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#03050A] p-2 sm:p-4">
+            {fullVideoError ? (
+              <div className="flex flex-col items-center gap-3 text-center">
+                <img
+                  src={currentVehicle.image}
+                  alt={vName}
+                  className="max-h-[75dvh] max-w-full rounded-xl object-contain"
+                />
+                <p className="text-xs text-[#96A5BD]">
+                  Video unavailable — showing assembled studio view.
+                </p>
+              </div>
+            ) : (
+              <video
+                ref={fullVideoRef}
+                key={`full-${currentVehicle.key}`}
+                src={currentVehicle.explodedVideoUrl}
+                poster={currentVehicle.image}
+                autoPlay
+                muted
+                playsInline
+                preload="auto"
+                disablePictureInPicture
+                controlsList="nodownload"
+                onClick={() => {
+                  const fv = fullVideoRef.current;
+                  if (!fv) return;
+                  if (fullVideoEnded) {
+                    replayFullscreenVideo();
+                  } else if (fv.paused) {
+                    fv.play().then(() => setFullVideoPlaying(true)).catch(() => undefined);
+                  } else {
+                    fv.pause();
+                    setFullVideoPlaying(false);
+                  }
+                }}
+                onCanPlay={() => setFullVideoBuffering(false)}
+                onWaiting={() => setFullVideoBuffering(true)}
+                onPlaying={() => {
+                  setFullVideoBuffering(false);
+                  setFullVideoPlaying(true);
+                  setFullVideoEnded(false);
+                }}
+                onPause={() => setFullVideoPlaying(false)}
+                onEnded={() => {
+                  setFullVideoPlaying(false);
+                  setFullVideoEnded(true);
+                }}
+                onError={() => {
+                  setFullVideoError(true);
+                  setFullVideoBuffering(false);
+                }}
+                className="h-full max-h-full w-full cursor-pointer object-contain"
+              />
+            )}
+
+            {fullVideoBuffering && !fullVideoError && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#F49B5A]" />
+                  Loading full video...
+                </span>
+              </div>
+            )}
+
+            {fullVideoEnded && !fullVideoError && (
+              <button
+                type="button"
+                onClick={replayFullscreenVideo}
+                className="absolute bottom-6 left-1/2 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-[#F49B5A] px-5 py-2.5 text-xs font-bold text-[#060B16] shadow-2xl transition-colors hover:bg-[#F8B17C] touch-manipulation"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {t('hero.explodedReplay')}
+              </button>
+            )}
+
+            {!fullVideoPlaying && !fullVideoEnded && !fullVideoBuffering && !fullVideoError && (
+              <button
+                type="button"
+                onClick={() => {
+                  fullVideoRef.current?.play().then(() => setFullVideoPlaying(true)).catch(() => undefined);
+                }}
+                aria-label="Play video"
+                className="absolute inset-0 flex items-center justify-center"
+              >
+                <span className="flex h-16 w-16 items-center justify-center rounded-full border border-[#F49B5A]/60 bg-[#070B14]/85 text-[#F49B5A] shadow-2xl backdrop-blur-md">
+                  <Play className="h-7 w-7 fill-[#F49B5A] pl-0.5" />
+                </span>
+              </button>
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  // ---------------- MOBILE ZERO-OVERLAP STUDIO SHOWROOM ----------------
   if (isMobile) {
     return (
-      <section
-        className="preserve-dark relative flex w-full flex-col overflow-x-hidden bg-[#060B16] pb-10 pt-[64px]"
-        aria-label="Royal Manoj Agencies — Interactive Vehicle Showroom"
-      >
-        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#060B16]">
-          {renderInlineStage(true)}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060B16] to-transparent" />
+      <>
+        <section
+          className="preserve-dark relative flex w-full flex-col overflow-x-hidden bg-[#060B16] pb-10 pt-[64px]"
+          aria-label="Royal Manoj Agencies — Interactive Vehicle Showroom"
+        >
+          <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#060B16]">
+            {renderStudioStage(true)}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060B16] to-transparent" />
 
-          {/* Inline Exploded / Assembled Toggle Pill */}
-          <button
-            type="button"
-            onClick={toggleInlineExploded}
-            className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#F49B5A]/60 bg-[#F49B5A] px-3 py-1.5 text-[11px] font-bold text-[#060B16] shadow-lg touch-manipulation transition-colors hover:bg-[#F8B17C]"
-          >
-            {isExplodedOrOpening ? (
-              <>
-                <Eye className="h-3 w-3" />
-                {t('hero.explodedAssembled')}
-              </>
-            ) : (
-              <>
-                <Play className="h-3 w-3 fill-current" />
-                {t('hero.interactive3d')}
-              </>
-            )}
-          </button>
-
-          {/* Right Pin Toggle Control */}
-          <button
-            type="button"
-            onClick={() =>
-              setShowHotspots((v) => {
-                if (v) {
-                  setSelectedPart(null);
-                  setHoveredPart(null);
-                }
-                return !v;
-              })
-            }
-            className={`absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border touch-manipulation backdrop-blur-sm ${
-              showHotspots
-                ? 'border-[#F49B5A]/60 bg-[#F49B5A]/15 text-[#FCD0AD]'
-                : 'border-white/15 bg-[#0B1426]/88 text-[#96A5BD]'
-            }`}
-            aria-label="Toggle hotspot pins"
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-          </button>
-
-          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#060B16]/75 px-3 py-0.5 text-[10px] font-semibold text-[#CCD5E3]">
-            {showHotspots
-              ? 'Tap pins to inspect parts'
-              : isExplodedOrOpening
-                ? 'Tap vehicle to return assembled'
-                : t('hero.explodedHintMobile')}
-          </div>
-        </div>
-
-        {/* Inline Mobile Component Info Card when tapped */}
-        <AnimatePresence>
-          {activeHotspotMeta && (
-            <div className="px-4 pt-3">{renderInfoCard(true)}</div>
-          )}
-        </AnimatePresence>
-
-        <div className="flex flex-col gap-4 px-4 pt-2">
-          {/* 3-Vehicle Switcher */}
-          <div className="flex items-center justify-between gap-2">
+            {/* Full-Screen Assemble View Button */}
             <button
               type="button"
-              onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
-              aria-label="Previous vehicle"
+              onClick={openFullscreenAssembleView}
+              className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#F49B5A]/60 bg-[#F49B5A] px-3 py-1.5 text-[11px] font-bold text-[#060B16] shadow-lg touch-manipulation transition-colors hover:bg-[#F8B17C]"
             >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0E172B] p-1">
-              {SHOWCASE_VEHICLES.map((v, i) => (
-                <button
-                  key={v.key}
-                  type="button"
-                  onClick={() => jumpToVehicle(i)}
-                  className={`flex-1 rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wider touch-manipulation transition-colors ${
-                    activeIdx === i ? 'bg-[#F49B5A] font-semibold text-[#060B16]' : 'text-[#96A5BD]'
-                  }`}
-                >
-                  {v.key === 'bolero'
-                    ? t('hero.tabBolero')
-                    : v.key === 'eicher'
-                      ? t('hero.tabEicher')
-                      : t('hero.tabLorry')}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
-              aria-label="Next vehicle"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2.5 text-[11px] font-medium text-[#96A5BD]">
-              <span className="font-mono font-semibold text-[#F8B17C]">
-                {currentVehicle.indexLabel} / 03
-              </span>
-              <span className="h-px w-5 bg-white/20" />
-              <span>{vCategory}</span>
-            </div>
-            <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.16] tracking-[0.005em] text-white sm:text-[32px]">
-              {vName.split(' ').slice(0, 2).join(' ')}
-              {vName.split(' ').length > 2 && (
-                <span className="block font-medium text-[#BCC8DA]">
-                  {vName.split(' ').slice(2).join(' ')}
-                </span>
-              )}
-            </h1>
-            <p className="mt-2 text-[13px] leading-relaxed text-[#96A5BD]">{vDesc}</p>
-            <Link
-              to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
-              className="btn-primary mt-3.5 min-h-[44px] w-full py-3"
-            >
-              {t('hero.exploreParts')}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div>
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#6C7D99]">
-              {t('hero.quickLinks')}
-            </div>
-            <div className="mobile-scroll-x flex items-center gap-1.5 pb-1">
-              {currentVehicle.hotspots.map((hs) => (
-                <button
-                  key={hs.key}
-                  type="button"
-                  onClick={() => openComponent(hs.key)}
-                  className="shrink-0 rounded-full border border-white/10 bg-[#0E172B] px-3 py-2 text-[11px] font-semibold text-[#CCD5E3] touch-manipulation hover:border-[#F49B5A] hover:text-white"
-                >
-                  {hs.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  // ---------------- DESKTOP FULL-SCREEN INLINE EXPLODED SHOWROOM ----------------
-  return (
-    <section
-      ref={wrapperRef}
-      className="preserve-dark relative h-[100dvh] min-h-[600px] w-full overflow-hidden bg-[#050609]"
-      aria-label="Royal Manoj Agencies — Vehicle Showroom"
-    >
-      {/* Full-screen Inline Vehicle Stage (Hover directly on vehicle to explode & hold!) */}
-      <div className="absolute inset-0 flex items-center justify-center lg:pl-[330px]">
-        {renderInlineStage(false)}
-      </div>
-
-      {/* Seamless studio edge scrims */}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#050609_0%,rgba(5,6,9,0.92)_24%,rgba(5,6,9,0.22)_46%,transparent_68%)]" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#050609] via-[#050609]/65 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#050609]/90 to-transparent" />
-
-      {/* Desktop Selected Component Info Card */}
-      <AnimatePresence>
-        {activeHotspotMeta && (
-          <div className="pointer-events-none absolute right-6 top-24 z-30 hidden lg:block xl:right-10">
-            {renderInfoCard(false)}
-          </div>
-        )}
-      </AnimatePresence>
-
-      <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1360px] flex-col justify-between gap-4 px-6 pb-5 pt-20 lg:px-10">
-        <div className="flex min-h-0 flex-1 flex-col justify-center lg:max-w-[520px]">
-          <div className="flex items-center gap-3 text-[12px] font-medium text-[#96A5BD]">
-            <span className="font-mono font-semibold tracking-wider text-[#F8B17C]">
-              {currentVehicle.indexLabel} / 03
-            </span>
-            <span className="h-px w-8 bg-slate-400/35" />
-            <span>{vCategory}</span>
-          </div>
-
-          <h1 className="mt-4 font-display text-[2.8rem] font-bold leading-[1.12] tracking-[0.005em] text-white lg:text-[3.35rem]">
-            {vName.split(' ').slice(0, 2).join(' ')}
-            {vName.split(' ').length > 2 && (
-              <span className="block font-semibold text-[#B0BED2]">
-                {vName.split(' ').slice(2).join(' ')}
-              </span>
-            )}
-          </h1>
-
-          <p className="mt-4 max-w-[390px] text-[14px] leading-[1.68] text-[#96A5BD]">{vDesc}</p>
-
-          {/* Primary Actions: Explore CTA + Inline Exploded Toggle + Pin Toggle */}
-          <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-2.5">
-            <Link
-              to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
-              className="btn-primary h-[42px] px-5"
-            >
-              {t('hero.exploreParts')}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-
-            <button
-              type="button"
-              onClick={toggleInlineExploded}
-              className={`inline-flex h-[42px] items-center gap-2 rounded-lg border px-4 text-xs font-semibold backdrop-blur-md transition-all ${
-                isExplodedOrOpening
-                  ? 'border-[#F49B5A] bg-[#F49B5A] text-[#060B16]'
-                  : 'border-[#F49B5A]/55 bg-[#F49B5A]/15 text-[#FCD0AD] hover:border-[#F49B5A] hover:bg-[#F49B5A] hover:text-[#060B16]'
-              }`}
-            >
-              {isExplodedOrOpening ? (
-                <>
-                  <Eye className="h-3.5 w-3.5" />
-                  {t('hero.explodedAssembled')}
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  {t('hero.interactive3d')}
-                </>
-              )}
+              <Maximize2 className="h-3 w-3" />
+              {t('hero.assembleView')}
             </button>
 
+            {/* Right Pin Toggle Control */}
             <button
               type="button"
               onClick={() =>
@@ -857,109 +884,305 @@ export function Hero3DShowcase() {
                   return !v;
                 })
               }
-              className={`btn-secondary h-[42px] w-[42px] p-0 ${
-                showHotspots ? 'border-[#F49B5A]/50 text-[#FCD0AD]' : 'text-[#6C7D99]'
+              className={`absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border touch-manipulation backdrop-blur-sm ${
+                showHotspots
+                  ? 'border-[#F49B5A]/60 bg-[#F49B5A]/15 text-[#FCD0AD]'
+                  : 'border-white/15 bg-[#0B1426]/88 text-[#96A5BD]'
               }`}
-              title={showHotspots ? 'Hide component pins' : 'Show component pins'}
-              aria-label={showHotspots ? 'Hide component pins' : 'Show component pins'}
+              aria-label="Toggle hotspot pins"
             >
-              <Crosshair className="h-4 w-4" />
+              <Crosshair className="h-3.5 w-3.5" />
             </button>
+
+            <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#060B16]/75 px-3 py-0.5 text-[10px] font-semibold text-[#CCD5E3]">
+              {showHotspots
+                ? 'Tap pins to inspect parts'
+                : isDismantled
+                  ? 'Tap vehicle to reassemble'
+                  : 'Tap vehicle to hold dismantled view'}
+            </div>
           </div>
 
-          <p className="mt-3 text-[11px] font-medium text-[#F8B17C]/90">
-            {showHotspots
-              ? 'Hover or click highlighted pins on the vehicle to inspect parts'
-              : t('hero.explodedHintDesktop')}
-          </p>
+          <AnimatePresence>
+            {activeHotspotMeta && (
+              <div className="px-4 pt-3">{renderInfoCard(true)}</div>
+            )}
+          </AnimatePresence>
 
-          <div className="mt-5 grid grid-cols-3 gap-x-5 gap-y-2 border-t border-white/[0.08] pt-3.5">
-            {currentVehicle.specs.map((s) => (
-              <div key={s.label} className="min-w-0">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-[#6C7D99]">
-                  {s.label === 'Vehicle Class'
-                    ? t('hero.specClass')
-                    : s.label === 'Part Coverage'
-                      ? t('hero.specCoverage')
-                      : s.label === 'Buyers'
-                        ? t('hero.specBuyers')
-                        : s.label}
-                </div>
-                <div className="mt-1 text-[12px] font-semibold leading-snug text-[#E5EBF5]">
-                  {s.value}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Bottom 3-Vehicle Switcher & Component Links */}
-        <div className="pointer-events-auto flex flex-col gap-3 border-t border-white/[0.08] pt-4 xl:flex-row xl:items-center xl:justify-between xl:gap-6">
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
-              aria-label="Previous vehicle"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E172B]/85 p-1 backdrop-blur-md">
-              {SHOWCASE_VEHICLES.map((v, i) => (
-                <button
-                  key={v.key}
-                  type="button"
-                  onClick={() => jumpToVehicle(i)}
-                  className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-all ${
-                    activeIdx === i
-                      ? 'bg-[#F49B5A] font-semibold text-[#060B16] shadow-glow'
-                      : 'text-[#96A5BD] hover:text-white'
-                  }`}
-                >
-                  <span className="font-mono">{v.indexLabel}</span>
-                  <span className="ml-1.5">
+          <div className="flex flex-col gap-4 px-4 pt-2">
+            {/* 3-Vehicle Switcher */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
+                aria-label="Previous vehicle"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0E172B] p-1">
+                {SHOWCASE_VEHICLES.map((v, i) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => jumpToVehicle(i)}
+                    className={`flex-1 rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wider touch-manipulation transition-colors ${
+                      activeIdx === i ? 'bg-[#F49B5A] font-semibold text-[#060B16]' : 'text-[#96A5BD]'
+                    }`}
+                  >
                     {v.key === 'bolero'
                       ? t('hero.tabBolero')
                       : v.key === 'eicher'
                         ? t('hero.tabEicher')
                         : t('hero.tabLorry')}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
+                aria-label="Next vehicle"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2.5 text-[11px] font-medium text-[#96A5BD]">
+                <span className="font-mono font-semibold text-[#F8B17C]">
+                  {currentVehicle.indexLabel} / 03
+                </span>
+                <span className="h-px w-5 bg-white/20" />
+                <span>{vCategory}</span>
+              </div>
+              <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.16] tracking-[0.005em] text-white sm:text-[32px]">
+                {vName.split(' ').slice(0, 2).join(' ')}
+                {vName.split(' ').length > 2 && (
+                  <span className="block font-medium text-[#BCC8DA]">
+                    {vName.split(' ').slice(2).join(' ')}
                   </span>
-                </button>
+                )}
+              </h1>
+              <p className="mt-2 text-[13px] leading-relaxed text-[#96A5BD]">{vDesc}</p>
+              <Link
+                to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
+                className="btn-primary mt-3.5 min-h-[44px] w-full py-3"
+              >
+                {t('hero.exploreParts')}
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#6C7D99]">
+                {t('hero.quickLinks')}
+              </div>
+              <div className="mobile-scroll-x flex items-center gap-1.5 pb-1">
+                {currentVehicle.hotspots.map((hs) => (
+                  <button
+                    key={hs.key}
+                    type="button"
+                    onClick={() => openComponent(hs.key)}
+                    className="shrink-0 rounded-full border border-white/10 bg-[#0E172B] px-3 py-2 text-[11px] font-semibold text-[#CCD5E3] touch-manipulation hover:border-[#F49B5A] hover:text-white"
+                  >
+                    {hs.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {renderFullscreenOverlay()}
+      </>
+    );
+  }
+
+  // ---------------- DESKTOP FULL-SCREEN STUDIO SHOWROOM ----------------
+  return (
+    <>
+      <section
+        ref={wrapperRef}
+        className="preserve-dark relative h-[100dvh] min-h-[600px] w-full overflow-hidden bg-[#050609]"
+        aria-label="Royal Manoj Agencies — Vehicle Showroom"
+      >
+        {/* Studio View stage: hover directly on vehicle -> dismantle & freeze; leave -> original */}
+        <div className="absolute inset-0 flex items-center justify-center lg:pl-[330px]">
+          {renderStudioStage(false)}
+        </div>
+
+        {/* Seamless studio edge scrims */}
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#050609_0%,rgba(5,6,9,0.92)_24%,rgba(5,6,9,0.22)_46%,transparent_68%)]" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#050609] via-[#050609]/65 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#050609]/90 to-transparent" />
+
+        {/* Desktop Selected Component Info Card */}
+        <AnimatePresence>
+          {activeHotspotMeta && (
+            <div className="pointer-events-none absolute right-6 top-24 z-30 hidden lg:block xl:right-10">
+              {renderInfoCard(false)}
+            </div>
+          )}
+        </AnimatePresence>
+
+        <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1360px] flex-col justify-between gap-4 px-6 pb-5 pt-20 lg:px-10">
+          <div className="flex min-h-0 flex-1 flex-col justify-center lg:max-w-[520px]">
+            <div className="flex items-center gap-3 text-[12px] font-medium text-[#96A5BD]">
+              <span className="font-mono font-semibold tracking-wider text-[#F8B17C]">
+                {currentVehicle.indexLabel} / 03
+              </span>
+              <span className="h-px w-8 bg-slate-400/35" />
+              <span>{vCategory}</span>
+            </div>
+
+            <h1 className="mt-4 font-display text-[2.8rem] font-bold leading-[1.12] tracking-[0.005em] text-white lg:text-[3.35rem]">
+              {vName.split(' ').slice(0, 2).join(' ')}
+              {vName.split(' ').length > 2 && (
+                <span className="block font-semibold text-[#B0BED2]">
+                  {vName.split(' ').slice(2).join(' ')}
+                </span>
+              )}
+            </h1>
+
+            <p className="mt-4 max-w-[390px] text-[14px] leading-[1.68] text-[#96A5BD]">{vDesc}</p>
+
+            {/* Primary Actions: Explore CTA + Full-Screen "Assemble View" + Pin Toggle */}
+            <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-2.5">
+              <Link
+                to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
+                className="btn-primary h-[42px] px-5"
+              >
+                {t('hero.exploreParts')}
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={openFullscreenAssembleView}
+                className="inline-flex h-[42px] items-center gap-2 rounded-lg border border-[#F49B5A]/55 bg-[#F49B5A]/15 px-4 text-xs font-semibold text-[#FCD0AD] backdrop-blur-md transition-all hover:border-[#F49B5A] hover:bg-[#F49B5A] hover:text-[#060B16]"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                {t('hero.assembleView')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setShowHotspots((v) => {
+                    if (v) {
+                      setSelectedPart(null);
+                      setHoveredPart(null);
+                    }
+                    return !v;
+                  })
+                }
+                className={`btn-secondary h-[42px] w-[42px] p-0 ${
+                  showHotspots ? 'border-[#F49B5A]/50 text-[#FCD0AD]' : 'text-[#6C7D99]'
+                }`}
+                title={showHotspots ? 'Hide component pins' : 'Show component pins'}
+                aria-label={showHotspots ? 'Hide component pins' : 'Show component pins'}
+              >
+                <Crosshair className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-[11px] font-medium text-[#F8B17C]/90">
+              {showHotspots
+                ? 'Hover or click highlighted pins on the vehicle to inspect parts'
+                : 'Hover over the vehicle to hold dismantled view · Click Assemble View for full video'}
+            </p>
+
+            <div className="mt-5 grid grid-cols-3 gap-x-5 gap-y-2 border-t border-white/[0.08] pt-3.5">
+              {currentVehicle.specs.map((s) => (
+                <div key={s.label} className="min-w-0">
+                  <div className="text-[10px] font-medium uppercase tracking-wider text-[#6C7D99]">
+                    {s.label === 'Vehicle Class'
+                      ? t('hero.specClass')
+                      : s.label === 'Part Coverage'
+                        ? t('hero.specCoverage')
+                        : s.label === 'Buyers'
+                          ? t('hero.specBuyers')
+                          : s.label}
+                  </div>
+                  <div className="mt-1 text-[12px] font-semibold leading-snug text-[#E5EBF5]">
+                    {s.value}
+                  </div>
+                </div>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
-              aria-label="Next vehicle"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 xl:justify-end xl:pr-20">
-            {currentVehicle.hotspots.map((hs) => {
-              const isActive = hoveredPart === hs.key;
-              return (
-                <button
-                  key={hs.key}
-                  type="button"
-                  onMouseEnter={() => setHoveredPart(hs.key)}
-                  onMouseLeave={() => setHoveredPart(null)}
-                  onClick={() => openComponent(hs.key)}
-                  className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
-                    isActive
-                      ? 'border-[#F49B5A] bg-[#F49B5A]/20 text-white'
-                      : 'border-white/10 bg-[#0E172B]/85 text-[#B4C1D4] hover:border-white/30 hover:text-white'
-                  }`}
-                >
-                  {hs.label}
-                </button>
-              );
-            })}
+          {/* Bottom 3-Vehicle Switcher & Component Links */}
+          <div className="pointer-events-auto flex flex-col gap-3 border-t border-white/[0.08] pt-4 xl:flex-row xl:items-center xl:justify-between xl:gap-6">
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
+                aria-label="Previous vehicle"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E172B]/85 p-1 backdrop-blur-md">
+                {SHOWCASE_VEHICLES.map((v, i) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => jumpToVehicle(i)}
+                    className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-all ${
+                      activeIdx === i
+                        ? 'bg-[#F49B5A] font-semibold text-[#060B16] shadow-glow'
+                        : 'text-[#96A5BD] hover:text-white'
+                    }`}
+                  >
+                    <span className="font-mono">{v.indexLabel}</span>
+                    <span className="ml-1.5">
+                      {v.key === 'bolero'
+                        ? t('hero.tabBolero')
+                        : v.key === 'eicher'
+                          ? t('hero.tabEicher')
+                          : t('hero.tabLorry')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
+                aria-label="Next vehicle"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 xl:justify-end xl:pr-20">
+              {currentVehicle.hotspots.map((hs) => {
+                const isActive = hoveredPart === hs.key;
+                return (
+                  <button
+                    key={hs.key}
+                    type="button"
+                    onMouseEnter={() => setHoveredPart(hs.key)}
+                    onMouseLeave={() => setHoveredPart(null)}
+                    onClick={() => openComponent(hs.key)}
+                    className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
+                      isActive
+                        ? 'border-[#F49B5A] bg-[#F49B5A]/20 text-white'
+                        : 'border-white/10 bg-[#0E172B]/85 text-[#B4C1D4] hover:border-white/30 hover:text-white'
+                    }`}
+                  >
+                    {hs.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      {renderFullscreenOverlay()}
+    </>
   );
 }
