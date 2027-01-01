@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import gsap from 'gsap';
@@ -9,14 +9,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
+  Eye,
   X,
   MessageCircle,
+  Loader2,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSiteConfig } from '../../context/SiteConfigContext';
 import { SHOWCASE_VEHICLES, VehicleHeroKey } from './vehicleMeta';
-import { ExplodedViewModal } from './ExplodedViewModal';
 import { Product } from '../../types';
 import { apiRequest } from '../../lib/api';
 import { isStaticHosting, STATIC_PRODUCTS } from '../../data/staticFallback';
@@ -30,6 +31,8 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 ScrollTrigger.config({ ignoreMobileResize: true });
 
+type StagePhase = 'assembled' | 'exploding' | 'exploded' | 'reassembling';
+
 export function Hero3DShowcase() {
   const navigate = useNavigate();
   const { t } = useLanguage();
@@ -37,21 +40,42 @@ export function Hero3DShowcase() {
   const { settings } = useSiteConfig();
 
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const phaseRef = useRef<StagePhase>('assembled');
+  const hoveringRef = useRef(false);
   const lastWidthRef = useRef(typeof window !== 'undefined' ? window.innerWidth : 1280);
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [hoveredPart, setHoveredPart] = useState<string | null>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [showHotspots, setShowHotspots] = useState(false);
-  const [explodedOpen, setExplodedOpen] = useState(false);
+  const [stagePhase, setStagePhase] = useState<StagePhase>('assembled');
+  const [videoReady, setVideoReady] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [videoError, setVideoError] = useState(false);
   const [hotspotData, setHotspotData] = useState<Record<VehicleHeroKey, Record<string, Product>>>({
     bolero: {},
     eicher: {},
     lorry: {},
   });
+
+  const setPhase = useCallback((next: StagePhase) => {
+    phaseRef.current = next;
+    setStagePhase(next);
+  }, []);
+
+  const cancelRaf = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -61,8 +85,15 @@ export function Hero3DShowcase() {
         setIsMobile(w < 768);
       }
     };
+    const coarseMq = window.matchMedia('(pointer: coarse)');
+    const syncTouch = () => setIsTouchDevice(coarseMq.matches || navigator.maxTouchPoints > 0);
+    syncTouch();
     window.addEventListener('resize', onResize, { passive: true });
-    return () => window.removeEventListener('resize', onResize);
+    coarseMq.addEventListener?.('change', syncTouch);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      coarseMq.removeEventListener?.('change', syncTouch);
+    };
   }, []);
 
   // Load live hotspot products from backend (falls back to verified reference blueprints on static hosting)
@@ -109,7 +140,7 @@ export function Hero3DShowcase() {
     };
   }, []);
 
-  // Desktop vertical scroll gently advances across all 3 vehicles (paused when viewer modal is open)
+  // Desktop vertical scroll gently advances across all 3 vehicles
   useEffect(() => {
     if (isMobile || !wrapperRef.current) return;
     const ctx = gsap.context(() => {
@@ -130,6 +161,162 @@ export function Hero3DShowcase() {
 
   const currentVehicle = SHOWCASE_VEHICLES[activeIdx];
   const currentProducts = hotspotData[currentVehicle.key] || {};
+
+  // Reset inline video cleanly whenever active vehicle changes or component unmounts
+  useEffect(() => {
+    cancelRaf();
+    hoveringRef.current = false;
+    setPhase('assembled');
+    setShowVideo(false);
+    setVideoReady(false);
+    setVideoError(false);
+    setIsBuffering(false);
+    const v = videoRef.current;
+    if (v) {
+      v.pause();
+      try {
+        v.currentTime = 0;
+      } catch {
+        // ignore seek before metadata
+      }
+    }
+    return () => {
+      cancelRaf();
+    };
+  }, [currentVehicle.key, cancelRaf, setPhase]);
+
+  const settleToAssembled = useCallback(() => {
+    cancelRaf();
+    setShowVideo(false);
+    setIsBuffering(false);
+    setPhase('assembled');
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    try {
+      v.currentTime = 0;
+    } catch {
+      // ignore before metadata
+    }
+  }, [cancelRaf, setPhase]);
+
+  // Monitor currentTime at 60fps so the video FREEZES cleanly at peak disassembly (holdTime)
+  const watchHoldFrame = useCallback(
+    (holdTime: number) => {
+      cancelRaf();
+      const tick = () => {
+        const v = videoRef.current;
+        if (!v || phaseRef.current !== 'exploding') {
+          rafRef.current = null;
+          return;
+        }
+        if (v.currentTime >= holdTime) {
+          v.pause();
+          try {
+            v.currentTime = holdTime;
+          } catch {
+            // ignore
+          }
+          setPhase('exploded');
+          rafRef.current = null;
+          return;
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [cancelRaf, setPhase]
+  );
+
+  // Play forward from assembled (0s) -> pause & FREEZE at peak exploded frame (~4.0s)
+  const playToExploded = useCallback(async () => {
+    if (videoError || !currentVehicle.explodedVideoUrl) return;
+    const v = videoRef.current;
+    if (!v) return;
+
+    const holdTime = currentVehicle.explodeHoldTime;
+    if (phaseRef.current === 'exploded') return;
+
+    // If reversing back toward assembled, jump straight back to exploding smoothly
+    if (phaseRef.current === 'reassembling') {
+      cancelRaf();
+      try {
+        v.currentTime = Math.max(0, Math.min(holdTime, v.currentTime));
+      } catch {
+        // ignore
+      }
+    } else if (phaseRef.current === 'assembled') {
+      try {
+        v.currentTime = 0;
+      } catch {
+        // ignore before metadata
+      }
+    }
+
+    setPhase('exploding');
+    if (!videoReady) setIsBuffering(true);
+    try {
+      await v.play();
+      if (phaseRef.current !== 'exploding') {
+        v.pause();
+        return;
+      }
+      setVideoReady(true);
+      setIsBuffering(false);
+      setShowVideo(true);
+      watchHoldFrame(holdTime);
+    } catch {
+      setIsBuffering(false);
+    }
+  }, [videoError, currentVehicle.explodedVideoUrl, currentVehicle.explodeHoldTime, videoReady, cancelRaf, setPhase, watchHoldFrame]);
+
+  // Smoothly return vehicle back to its original assembled state
+  const playToAssembled = useCallback(async () => {
+    cancelRaf();
+    const v = videoRef.current;
+    if (!v || !showVideo) {
+      settleToAssembled();
+      return;
+    }
+
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 8.0;
+    // If the vehicle has opened far enough, play the actual smooth reassembly half (holdTime -> end)!
+    if (v.currentTime >= 1.8 && v.currentTime < dur - 0.15) {
+      setPhase('reassembling');
+      try {
+        await v.play();
+      } catch {
+        settleToAssembled();
+      }
+    } else {
+      settleToAssembled();
+    }
+  }, [cancelRaf, showVideo, setPhase, settleToAssembled]);
+
+  // Desktop hover directly on the inline vehicle (NO modal / NO new window)
+  const handleVehiclePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || isTouchDevice || videoError) return;
+    if (hoveringRef.current) return;
+    hoveringRef.current = true;
+    void playToExploded();
+  };
+
+  const handleVehiclePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || isTouchDevice) return;
+    hoveringRef.current = false;
+    void playToAssembled();
+  };
+
+  // Click / tap toggle (for touch devices & the inline Interactive 3D View button)
+  const toggleInlineExploded = () => {
+    if (videoError) return;
+    if (phaseRef.current === 'exploding' || phaseRef.current === 'exploded') {
+      hoveringRef.current = false;
+      void playToAssembled();
+    } else {
+      void playToExploded();
+    }
+  };
 
   const vName =
     currentVehicle.key === 'bolero'
@@ -167,6 +354,8 @@ export function Hero3DShowcase() {
     setHoveredPart(null);
     setSelectedPart(null);
   };
+
+  const isExplodedOrOpening = stagePhase === 'exploding' || stagePhase === 'exploded';
 
   const activeHotspotKey = selectedPart || hoveredPart;
   const activeHotspotMeta = activeHotspotKey
@@ -271,8 +460,23 @@ export function Hero3DShowcase() {
     );
   };
 
-  const renderStudioStage = (mobile: boolean) => {
+  // Shared inline vehicle stage: static studio image + inline exploded-view hover/tap video
+  const renderInlineStage = (mobile: boolean) => {
     const pins = mobile ? currentVehicle.hotspots.slice(0, 5) : currentVehicle.hotspots;
+    const edgeMaskStyle = mobile
+      ? {
+          maskImage:
+            'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+        }
+      : {
+          maskImage:
+            'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
+        };
+
     return (
       <div
         className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#050609]"
@@ -281,33 +485,74 @@ export function Hero3DShowcase() {
         <AnimatePresence mode="wait">
           <motion.div
             key={currentVehicle.key}
-            initial={{ opacity: 0, scale: 1.02 }}
+            initial={{ opacity: 0, scale: 1.015 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.99 }}
-            transition={{ duration: 0.35, ease: 'easeOut' }}
-            className={`relative aspect-[16/9] ${mobile ? 'w-full' : 'w-full max-w-[1180px]'}`}
+            transition={{ duration: 0.32, ease: 'easeOut' }}
+            onPointerEnter={handleVehiclePointerEnter}
+            onPointerLeave={handleVehiclePointerLeave}
+            onClick={(e) => {
+              if (mobile || isTouchDevice) {
+                e.stopPropagation();
+                toggleInlineExploded();
+              }
+            }}
+            className={`relative aspect-[16/9] select-none ${
+              mobile ? 'w-full touch-manipulation' : 'w-full max-w-[1180px] cursor-pointer'
+            }`}
           >
+            {/* Layer 1: Original assembled studio image */}
             <img
               src={currentVehicle.image}
               alt={vName}
               draggable={false}
-              className="h-full w-full select-none object-contain"
-              style={
-                mobile
-                  ? {
-                      maskImage:
-                        'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
-                      WebkitMaskImage:
-                        'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
-                    }
-                  : {
-                      maskImage:
-                        'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
-                      WebkitMaskImage:
-                        'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
-                    }
-              }
+              style={edgeMaskStyle}
+              className={`absolute inset-0 h-full w-full select-none object-contain transition-opacity duration-300 ease-out ${
+                showVideo && videoReady && !videoError ? 'opacity-0' : 'opacity-100'
+              }`}
             />
+
+            {/* Layer 2: Inline exploded-view video (plays 0s->4s and HOLDS on hover; plays 4s->8s back on leave) */}
+            {!videoError && (
+              <video
+                ref={videoRef}
+                key={currentVehicle.key}
+                src={currentVehicle.explodedVideoUrl}
+                poster={currentVehicle.image}
+                muted
+                playsInline
+                preload="metadata"
+                disablePictureInPicture
+                controlsList="nodownload noplaybackrate"
+                style={edgeMaskStyle}
+                onLoadedData={() => setVideoReady(true)}
+                onCanPlay={() => {
+                  setVideoReady(true);
+                  setIsBuffering(false);
+                }}
+                onWaiting={() => {
+                  if (phaseRef.current === 'exploding' || phaseRef.current === 'reassembling') {
+                    setIsBuffering(true);
+                  }
+                }}
+                onPlaying={() => {
+                  setVideoReady(true);
+                  setIsBuffering(false);
+                  setShowVideo(true);
+                }}
+                onEnded={() => {
+                  // Only fires after smooth reassembly finishes (holdTime -> end)
+                  settleToAssembled();
+                }}
+                onError={() => {
+                  setVideoError(true);
+                  settleToAssembled();
+                }}
+                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition-opacity duration-300 ease-out ${
+                  showVideo && videoReady ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            )}
 
             {/* Seamless 4-edge gradient feathering matching exact studio black */}
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_52%_52%,transparent_48%,rgba(5,6,9,0.7)_76%,#050609_96%)]" />
@@ -315,6 +560,16 @@ export function Hero3DShowcase() {
             <div className="pointer-events-none absolute inset-y-0 right-0 w-[18%] bg-gradient-to-l from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[14%] bg-gradient-to-b from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[16%] bg-gradient-to-t from-[#050609] to-transparent" />
+
+            {/* Subtle buffering pill while video loads on first hover/tap */}
+            {isBuffering && !videoError && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F49B5A]" />
+                  Loading...
+                </span>
+              </div>
+            )}
 
             {/* Calibrated interactive component pins */}
             {showHotspots &&
@@ -333,7 +588,7 @@ export function Hero3DShowcase() {
                       setSelectedPart((prev) => (prev === hs.key ? null : hs.key));
                     }}
                     aria-label={`Inspect ${hs.label}`}
-                    className={`group absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border touch-manipulation transition-all ${
+                    className={`group absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border touch-manipulation transition-all ${
                       mobile ? 'flex h-6 w-6 items-center justify-center' : 'flex h-4 w-4 items-center justify-center'
                     } ${
                       isActive
@@ -357,32 +612,240 @@ export function Hero3DShowcase() {
     );
   };
 
-  // ---------------- MOBILE ZERO-OVERLAP STUDIO SHOWROOM ----------------
+  // ---------------- MOBILE ZERO-OVERLAP INLINE SHOWROOM ----------------
   if (isMobile) {
     return (
-      <>
-        <section
-          className="preserve-dark relative flex w-full flex-col overflow-x-hidden bg-[#060B16] pb-10 pt-[64px]"
-          aria-label="Royal Manoj Agencies — Interactive Vehicle Showroom"
-        >
-          <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#060B16]">
-            {renderStudioStage(true)}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060B16] to-transparent" />
+      <section
+        className="preserve-dark relative flex w-full flex-col overflow-x-hidden bg-[#060B16] pb-10 pt-[64px]"
+        aria-label="Royal Manoj Agencies — Interactive Vehicle Showroom"
+      >
+        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#060B16]">
+          {renderInlineStage(true)}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060B16] to-transparent" />
 
-            {/* Launch Exploded-View Video Experience */}
+          {/* Inline Exploded / Assembled Toggle Pill */}
+          <button
+            type="button"
+            onClick={toggleInlineExploded}
+            className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#F49B5A]/60 bg-[#F49B5A] px-3 py-1.5 text-[11px] font-bold text-[#060B16] shadow-lg touch-manipulation transition-colors hover:bg-[#F8B17C]"
+          >
+            {isExplodedOrOpening ? (
+              <>
+                <Eye className="h-3 w-3" />
+                {t('hero.explodedAssembled')}
+              </>
+            ) : (
+              <>
+                <Play className="h-3 w-3 fill-current" />
+                {t('hero.interactive3d')}
+              </>
+            )}
+          </button>
+
+          {/* Right Pin Toggle Control */}
+          <button
+            type="button"
+            onClick={() =>
+              setShowHotspots((v) => {
+                if (v) {
+                  setSelectedPart(null);
+                  setHoveredPart(null);
+                }
+                return !v;
+              })
+            }
+            className={`absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border touch-manipulation backdrop-blur-sm ${
+              showHotspots
+                ? 'border-[#F49B5A]/60 bg-[#F49B5A]/15 text-[#FCD0AD]'
+                : 'border-white/15 bg-[#0B1426]/88 text-[#96A5BD]'
+            }`}
+            aria-label="Toggle hotspot pins"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+          </button>
+
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#060B16]/75 px-3 py-0.5 text-[10px] font-semibold text-[#CCD5E3]">
+            {showHotspots
+              ? 'Tap pins to inspect parts'
+              : isExplodedOrOpening
+                ? 'Tap vehicle to return assembled'
+                : t('hero.explodedHintMobile')}
+          </div>
+        </div>
+
+        {/* Inline Mobile Component Info Card when tapped */}
+        <AnimatePresence>
+          {activeHotspotMeta && (
+            <div className="px-4 pt-3">{renderInfoCard(true)}</div>
+          )}
+        </AnimatePresence>
+
+        <div className="flex flex-col gap-4 px-4 pt-2">
+          {/* 3-Vehicle Switcher */}
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => {
-                setSelectedPart(null);
-                setExplodedOpen(true);
-              }}
-              className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#F49B5A]/60 bg-[#F49B5A] px-3 py-1.5 text-[11px] font-bold text-[#060B16] shadow-lg touch-manipulation transition-colors hover:bg-[#F8B17C]"
+              onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
+              aria-label="Previous vehicle"
             >
-              <Play className="h-3 w-3 fill-current" />
-              {t('hero.interactive3d')}
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0E172B] p-1">
+              {SHOWCASE_VEHICLES.map((v, i) => (
+                <button
+                  key={v.key}
+                  type="button"
+                  onClick={() => jumpToVehicle(i)}
+                  className={`flex-1 rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wider touch-manipulation transition-colors ${
+                    activeIdx === i ? 'bg-[#F49B5A] font-semibold text-[#060B16]' : 'text-[#96A5BD]'
+                  }`}
+                >
+                  {v.key === 'bolero'
+                    ? t('hero.tabBolero')
+                    : v.key === 'eicher'
+                      ? t('hero.tabEicher')
+                      : t('hero.tabLorry')}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
+              aria-label="Next vehicle"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div>
+            <div className="flex items-center gap-2.5 text-[11px] font-medium text-[#96A5BD]">
+              <span className="font-mono font-semibold text-[#F8B17C]">
+                {currentVehicle.indexLabel} / 03
+              </span>
+              <span className="h-px w-5 bg-white/20" />
+              <span>{vCategory}</span>
+            </div>
+            <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.16] tracking-[0.005em] text-white sm:text-[32px]">
+              {vName.split(' ').slice(0, 2).join(' ')}
+              {vName.split(' ').length > 2 && (
+                <span className="block font-medium text-[#BCC8DA]">
+                  {vName.split(' ').slice(2).join(' ')}
+                </span>
+              )}
+            </h1>
+            <p className="mt-2 text-[13px] leading-relaxed text-[#96A5BD]">{vDesc}</p>
+            <Link
+              to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
+              className="btn-primary mt-3.5 min-h-[44px] w-full py-3"
+            >
+              {t('hero.exploreParts')}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#6C7D99]">
+              {t('hero.quickLinks')}
+            </div>
+            <div className="mobile-scroll-x flex items-center gap-1.5 pb-1">
+              {currentVehicle.hotspots.map((hs) => (
+                <button
+                  key={hs.key}
+                  type="button"
+                  onClick={() => openComponent(hs.key)}
+                  className="shrink-0 rounded-full border border-white/10 bg-[#0E172B] px-3 py-2 text-[11px] font-semibold text-[#CCD5E3] touch-manipulation hover:border-[#F49B5A] hover:text-white"
+                >
+                  {hs.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // ---------------- DESKTOP FULL-SCREEN INLINE EXPLODED SHOWROOM ----------------
+  return (
+    <section
+      ref={wrapperRef}
+      className="preserve-dark relative h-[100dvh] min-h-[600px] w-full overflow-hidden bg-[#050609]"
+      aria-label="Royal Manoj Agencies — Vehicle Showroom"
+    >
+      {/* Full-screen Inline Vehicle Stage (Hover directly on vehicle to explode & hold!) */}
+      <div className="absolute inset-0 flex items-center justify-center lg:pl-[330px]">
+        {renderInlineStage(false)}
+      </div>
+
+      {/* Seamless studio edge scrims */}
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#050609_0%,rgba(5,6,9,0.92)_24%,rgba(5,6,9,0.22)_46%,transparent_68%)]" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#050609] via-[#050609]/65 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#050609]/90 to-transparent" />
+
+      {/* Desktop Selected Component Info Card */}
+      <AnimatePresence>
+        {activeHotspotMeta && (
+          <div className="pointer-events-none absolute right-6 top-24 z-30 hidden lg:block xl:right-10">
+            {renderInfoCard(false)}
+          </div>
+        )}
+      </AnimatePresence>
+
+      <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1360px] flex-col justify-between gap-4 px-6 pb-5 pt-20 lg:px-10">
+        <div className="flex min-h-0 flex-1 flex-col justify-center lg:max-w-[520px]">
+          <div className="flex items-center gap-3 text-[12px] font-medium text-[#96A5BD]">
+            <span className="font-mono font-semibold tracking-wider text-[#F8B17C]">
+              {currentVehicle.indexLabel} / 03
+            </span>
+            <span className="h-px w-8 bg-slate-400/35" />
+            <span>{vCategory}</span>
+          </div>
+
+          <h1 className="mt-4 font-display text-[2.8rem] font-bold leading-[1.12] tracking-[0.005em] text-white lg:text-[3.35rem]">
+            {vName.split(' ').slice(0, 2).join(' ')}
+            {vName.split(' ').length > 2 && (
+              <span className="block font-semibold text-[#B0BED2]">
+                {vName.split(' ').slice(2).join(' ')}
+              </span>
+            )}
+          </h1>
+
+          <p className="mt-4 max-w-[390px] text-[14px] leading-[1.68] text-[#96A5BD]">{vDesc}</p>
+
+          {/* Primary Actions: Explore CTA + Inline Exploded Toggle + Pin Toggle */}
+          <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-2.5">
+            <Link
+              to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
+              className="btn-primary h-[42px] px-5"
+            >
+              {t('hero.exploreParts')}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+
+            <button
+              type="button"
+              onClick={toggleInlineExploded}
+              className={`inline-flex h-[42px] items-center gap-2 rounded-lg border px-4 text-xs font-semibold backdrop-blur-md transition-all ${
+                isExplodedOrOpening
+                  ? 'border-[#F49B5A] bg-[#F49B5A] text-[#060B16]'
+                  : 'border-[#F49B5A]/55 bg-[#F49B5A]/15 text-[#FCD0AD] hover:border-[#F49B5A] hover:bg-[#F49B5A] hover:text-[#060B16]'
+              }`}
+            >
+              {isExplodedOrOpening ? (
+                <>
+                  <Eye className="h-3.5 w-3.5" />
+                  {t('hero.explodedAssembled')}
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  {t('hero.interactive3d')}
+                </>
+              )}
             </button>
 
-            {/* Right Pin Toggle Control */}
             <button
               type="button"
               onClick={() =>
@@ -394,329 +857,109 @@ export function Hero3DShowcase() {
                   return !v;
                 })
               }
-              className={`absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border touch-manipulation backdrop-blur-sm ${
-                showHotspots
-                  ? 'border-[#F49B5A]/60 bg-[#F49B5A]/15 text-[#FCD0AD]'
-                  : 'border-white/15 bg-[#0B1426]/88 text-[#96A5BD]'
+              className={`btn-secondary h-[42px] w-[42px] p-0 ${
+                showHotspots ? 'border-[#F49B5A]/50 text-[#FCD0AD]' : 'text-[#6C7D99]'
               }`}
-              aria-label="Toggle hotspot pins"
+              title={showHotspots ? 'Hide component pins' : 'Show component pins'}
+              aria-label={showHotspots ? 'Hide component pins' : 'Show component pins'}
             >
-              <Crosshair className="h-3.5 w-3.5" />
+              <Crosshair className="h-4 w-4" />
             </button>
-
-            <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#060B16]/75 px-3 py-0.5 text-[10px] font-semibold text-[#CCD5E3]">
-              {showHotspots ? 'Tap pins to inspect parts' : t('hero.explodedHintMobile')}
-            </div>
           </div>
 
-          {/* Inline Mobile Component Info Card when tapped */}
-          <AnimatePresence>
-            {activeHotspotMeta && (
-              <div className="px-4 pt-3">{renderInfoCard(true)}</div>
-            )}
-          </AnimatePresence>
+          <p className="mt-3 text-[11px] font-medium text-[#F8B17C]/90">
+            {showHotspots
+              ? 'Hover or click highlighted pins on the vehicle to inspect parts'
+              : t('hero.explodedHintDesktop')}
+          </p>
 
-          <div className="flex flex-col gap-4 px-4 pt-2">
-            {/* 3-Vehicle Switcher */}
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
-                aria-label="Previous vehicle"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0E172B] p-1">
-                {SHOWCASE_VEHICLES.map((v, i) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => jumpToVehicle(i)}
-                    className={`flex-1 rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wider touch-manipulation transition-colors ${
-                      activeIdx === i ? 'bg-[#F49B5A] font-semibold text-[#060B16]' : 'text-[#96A5BD]'
-                    }`}
-                  >
+          <div className="mt-5 grid grid-cols-3 gap-x-5 gap-y-2 border-t border-white/[0.08] pt-3.5">
+            {currentVehicle.specs.map((s) => (
+              <div key={s.label} className="min-w-0">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-[#6C7D99]">
+                  {s.label === 'Vehicle Class'
+                    ? t('hero.specClass')
+                    : s.label === 'Part Coverage'
+                      ? t('hero.specCoverage')
+                      : s.label === 'Buyers'
+                        ? t('hero.specBuyers')
+                        : s.label}
+                </div>
+                <div className="mt-1 text-[12px] font-semibold leading-snug text-[#E5EBF5]">
+                  {s.value}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom 3-Vehicle Switcher & Component Links */}
+        <div className="pointer-events-auto flex flex-col gap-3 border-t border-white/[0.08] pt-4 xl:flex-row xl:items-center xl:justify-between xl:gap-6">
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
+              aria-label="Previous vehicle"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E172B]/85 p-1 backdrop-blur-md">
+              {SHOWCASE_VEHICLES.map((v, i) => (
+                <button
+                  key={v.key}
+                  type="button"
+                  onClick={() => jumpToVehicle(i)}
+                  className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-all ${
+                    activeIdx === i
+                      ? 'bg-[#F49B5A] font-semibold text-[#060B16] shadow-glow'
+                      : 'text-[#96A5BD] hover:text-white'
+                  }`}
+                >
+                  <span className="font-mono">{v.indexLabel}</span>
+                  <span className="ml-1.5">
                     {v.key === 'bolero'
                       ? t('hero.tabBolero')
                       : v.key === 'eicher'
                         ? t('hero.tabEicher')
                         : t('hero.tabLorry')}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B] text-white touch-manipulation"
-                aria-label="Next vehicle"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div>
-              <div className="flex items-center gap-2.5 text-[11px] font-medium text-[#96A5BD]">
-                <span className="font-mono font-semibold text-[#F8B17C]">
-                  {currentVehicle.indexLabel} / 03
-                </span>
-                <span className="h-px w-5 bg-white/20" />
-                <span>{vCategory}</span>
-              </div>
-              <h1 className="mt-2 font-display text-[28px] font-bold leading-[1.16] tracking-[0.005em] text-white sm:text-[32px]">
-                {vName.split(' ').slice(0, 2).join(' ')}
-                {vName.split(' ').length > 2 && (
-                  <span className="block font-medium text-[#BCC8DA]">
-                    {vName.split(' ').slice(2).join(' ')}
                   </span>
-                )}
-              </h1>
-              <p className="mt-2 text-[13px] leading-relaxed text-[#96A5BD]">{vDesc}</p>
-              <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <Link
-                  to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
-                  className="btn-primary min-h-[44px] w-full py-3"
-                >
-                  {t('hero.exploreParts')}
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPart(null);
-                    setExplodedOpen(true);
-                  }}
-                  className="btn-secondary min-h-[44px] w-full border-[#F49B5A]/45 text-[#FCD0AD] hover:border-[#F49B5A] hover:bg-[#F49B5A]/15 hover:text-white"
-                >
-                  <Play className="h-4 w-4 fill-[#F49B5A] text-[#F49B5A]" />
-                  {t('hero.interactive3d')}
                 </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#6C7D99]">
-                {t('hero.quickLinks')}
-              </div>
-              <div className="mobile-scroll-x flex items-center gap-1.5 pb-1">
-                {currentVehicle.hotspots.map((hs) => (
-                  <button
-                    key={hs.key}
-                    type="button"
-                    onClick={() => openComponent(hs.key)}
-                    className="shrink-0 rounded-full border border-white/10 bg-[#0E172B] px-3 py-2 text-[11px] font-semibold text-[#CCD5E3] touch-manipulation hover:border-[#F49B5A] hover:text-white"
-                  >
-                    {hs.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <ExplodedViewModal
-          open={explodedOpen}
-          vehicle={currentVehicle}
-          vehicleTitle={vName}
-          onClose={() => setExplodedOpen(false)}
-        />
-      </>
-    );
-  }
-
-  // ---------------- DESKTOP FULL-SCREEN STUDIO SHOWROOM ----------------
-  return (
-    <>
-      <section
-        ref={wrapperRef}
-        className="preserve-dark relative h-[100dvh] min-h-[600px] w-full overflow-hidden bg-[#050609]"
-        aria-label="Royal Manoj Agencies — Vehicle Showroom"
-      >
-        {/* Full-screen Studio Photo Stage */}
-        <div className="absolute inset-0 flex items-center justify-center lg:pl-[330px]">
-          {renderStudioStage(false)}
-        </div>
-
-        {/* Seamless studio edge scrims */}
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#050609_0%,rgba(5,6,9,0.92)_24%,rgba(5,6,9,0.22)_46%,transparent_68%)]" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#050609] via-[#050609]/65 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#050609]/90 to-transparent" />
-
-        {/* Desktop Selected Component Info Card */}
-        <AnimatePresence>
-          {activeHotspotMeta && (
-            <div className="pointer-events-none absolute right-6 top-24 z-30 hidden lg:block xl:right-10">
-              {renderInfoCard(false)}
-            </div>
-          )}
-        </AnimatePresence>
-
-        <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1360px] flex-col justify-between gap-4 px-6 pb-5 pt-20 lg:px-10">
-          <div className="flex min-h-0 flex-1 flex-col justify-center lg:max-w-[520px]">
-            <div className="flex items-center gap-3 text-[12px] font-medium text-[#96A5BD]">
-              <span className="font-mono font-semibold tracking-wider text-[#F8B17C]">
-                {currentVehicle.indexLabel} / 03
-              </span>
-              <span className="h-px w-8 bg-slate-400/35" />
-              <span>{vCategory}</span>
-            </div>
-
-            <h1 className="mt-4 font-display text-[2.8rem] font-bold leading-[1.12] tracking-[0.005em] text-white lg:text-[3.35rem]">
-              {vName.split(' ').slice(0, 2).join(' ')}
-              {vName.split(' ').length > 2 && (
-                <span className="block font-semibold text-[#B0BED2]">
-                  {vName.split(' ').slice(2).join(' ')}
-                </span>
-              )}
-            </h1>
-
-            <p className="mt-4 max-w-[390px] text-[14px] leading-[1.68] text-[#96A5BD]">{vDesc}</p>
-
-            {/* Primary Actions: Explore CTA + Interactive 3D View (Exploded Video Modal) + Pin Toggle */}
-            <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-2.5">
-              <Link
-                to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
-                className="btn-primary h-[42px] px-5"
-              >
-                {t('hero.exploreParts')}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPart(null);
-                  setHoveredPart(null);
-                  setExplodedOpen(true);
-                }}
-                className="inline-flex h-[42px] items-center gap-2 rounded-lg border border-[#F49B5A]/55 bg-[#F49B5A]/15 px-4 text-xs font-semibold text-[#FCD0AD] backdrop-blur-md transition-all hover:border-[#F49B5A] hover:bg-[#F49B5A] hover:text-[#060B16]"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                {t('hero.interactive3d')}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setShowHotspots((v) => {
-                    if (v) {
-                      setSelectedPart(null);
-                      setHoveredPart(null);
-                    }
-                    return !v;
-                  })
-                }
-                className={`btn-secondary h-[42px] w-[42px] p-0 ${
-                  showHotspots ? 'border-[#F49B5A]/50 text-[#FCD0AD]' : 'text-[#6C7D99]'
-                }`}
-                title={showHotspots ? 'Hide component pins' : 'Show component pins'}
-                aria-label={showHotspots ? 'Hide component pins' : 'Show component pins'}
-              >
-                <Crosshair className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="mt-3 text-[11px] font-medium text-[#F8B17C]/90">
-              {showHotspots
-                ? 'Hover or click highlighted pins on the vehicle to inspect parts'
-                : 'Click Interactive 3D View to see animated parts disassembly'}
-            </p>
-
-            <div className="mt-5 grid grid-cols-3 gap-x-5 gap-y-2 border-t border-white/[0.08] pt-3.5">
-              {currentVehicle.specs.map((s) => (
-                <div key={s.label} className="min-w-0">
-                  <div className="text-[10px] font-medium uppercase tracking-wider text-[#6C7D99]">
-                    {s.label === 'Vehicle Class'
-                      ? t('hero.specClass')
-                      : s.label === 'Part Coverage'
-                        ? t('hero.specCoverage')
-                        : s.label === 'Buyers'
-                          ? t('hero.specBuyers')
-                          : s.label}
-                  </div>
-                  <div className="mt-1 text-[12px] font-semibold leading-snug text-[#E5EBF5]">
-                    {s.value}
-                  </div>
-                </div>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
+              aria-label="Next vehicle"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
 
-          {/* Bottom 3-Vehicle Switcher & Component Links */}
-          <div className="pointer-events-auto flex flex-col gap-3 border-t border-white/[0.08] pt-4 xl:flex-row xl:items-center xl:justify-between xl:gap-6">
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => jumpToVehicle((activeIdx + 2) % 3)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
-                aria-label="Previous vehicle"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0E172B]/85 p-1 backdrop-blur-md">
-                {SHOWCASE_VEHICLES.map((v, i) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => jumpToVehicle(i)}
-                    className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-all ${
-                      activeIdx === i
-                        ? 'bg-[#F49B5A] font-semibold text-[#060B16] shadow-glow'
-                        : 'text-[#96A5BD] hover:text-white'
-                    }`}
-                  >
-                    <span className="font-mono">{v.indexLabel}</span>
-                    <span className="ml-1.5">
-                      {v.key === 'bolero'
-                        ? t('hero.tabBolero')
-                        : v.key === 'eicher'
-                          ? t('hero.tabEicher')
-                          : t('hero.tabLorry')}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => jumpToVehicle((activeIdx + 1) % 3)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0E172B]/85 text-white hover:border-[#F49B5A]/50"
-                aria-label="Next vehicle"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 xl:justify-end xl:pr-20">
-              {currentVehicle.hotspots.map((hs) => {
-                const isActive = hoveredPart === hs.key;
-                return (
-                  <button
-                    key={hs.key}
-                    type="button"
-                    onMouseEnter={() => setHoveredPart(hs.key)}
-                    onMouseLeave={() => setHoveredPart(null)}
-                    onClick={() => openComponent(hs.key)}
-                    className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
-                      isActive
-                        ? 'border-[#F49B5A] bg-[#F49B5A]/20 text-white'
-                        : 'border-white/10 bg-[#0E172B]/85 text-[#B4C1D4] hover:border-white/30 hover:text-white'
-                    }`}
-                  >
-                    {hs.label}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 xl:justify-end xl:pr-20">
+            {currentVehicle.hotspots.map((hs) => {
+              const isActive = hoveredPart === hs.key;
+              return (
+                <button
+                  key={hs.key}
+                  type="button"
+                  onMouseEnter={() => setHoveredPart(hs.key)}
+                  onMouseLeave={() => setHoveredPart(null)}
+                  onClick={() => openComponent(hs.key)}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
+                    isActive
+                      ? 'border-[#F49B5A] bg-[#F49B5A]/20 text-white'
+                      : 'border-white/10 bg-[#0E172B]/85 text-[#B4C1D4] hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  {hs.label}
+                </button>
+              );
+            })}
           </div>
         </div>
-      </section>
-
-      <ExplodedViewModal
-        open={explodedOpen}
-        vehicle={currentVehicle}
-        vehicleTitle={vName}
-        onClose={() => setExplodedOpen(false)}
-      />
-    </>
+      </div>
+    </section>
   );
 }
