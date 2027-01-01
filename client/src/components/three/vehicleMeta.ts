@@ -23,8 +23,7 @@ export interface ShowcaseVehicleMeta {
   category: string;
   vehicleSlug: string;
   image: string;
-  glbUrl: string;
-  video360: string;
+  explodedVideoUrl: string;
   description: string;
   specs: { label: string; value: string }[];
   accentColor: string;
@@ -39,8 +38,7 @@ export const SHOWCASE_VEHICLES: ShowcaseVehicleMeta[] = [
     category: 'Light Commercial Pickup & Cargo',
     vehicleSlug: 'mahindra-bolero-pickup',
     image: withBase('/images/vehicles/bolero-hero.jpg'),
-    glbUrl: withBase('/models/bolero-pickup.glb'),
-    video360: withBase('/videos/bolero-360.mp4'),
+    explodedVideoUrl: withBase('/videos/bolero-exploded.mp4'),
     description:
       'Trusted parts for Bolero Pickup & goods vehicles — engine, suspension, hubs, brakes, and body spares ready for workshops and fleet owners.',
     specs: [
@@ -66,8 +64,7 @@ export const SHOWCASE_VEHICLES: ShowcaseVehicleMeta[] = [
     category: 'Medium-Duty Distribution Freight',
     vehicleSlug: 'eicher-commercial-truck',
     image: withBase('/images/vehicles/eicher-hero.jpg'),
-    glbUrl: withBase('/models/eicher-container-truck.glb'),
-    video360: withBase('/videos/eicher-360.mp4'),
+    explodedVideoUrl: withBase('/videos/eicher-exploded.mp4'),
     description:
       'Reliable drivetrain, air brake, clutch, filter, and cabin spares for Eicher delivery trucks — supplied at fair retail and trade rates.',
     specs: [
@@ -93,8 +90,7 @@ export const SHOWCASE_VEHICLES: ShowcaseVehicleMeta[] = [
     category: 'Multi-Axle Interstate Haulage',
     vehicleSlug: 'heavy-duty-lorry',
     image: withBase('/images/vehicles/lorry-hero.jpg'),
-    glbUrl: withBase('/models/heavy-lorry.glb'),
-    video360: withBase('/videos/lorry-360.mp4'),
+    explodedVideoUrl: withBase('/videos/lorry-exploded.mp4'),
     description:
       'Heavy-duty multi-axle suspension, brake drum, transmission, and 24V electrical spares built to keep interstate lorries moving.',
     specs: [
