@@ -35,6 +35,8 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 ScrollTrigger.config({ ignoreMobileResize: true });
 
+const DISMANTLE_PLAYBACK_RATE = 1.25;
+
 type AssemblePhase = 'assembled' | 'exploding' | 'exploded' | 'reassembling' | 'full_playing';
 
 export function Hero3DShowcase() {
@@ -293,6 +295,7 @@ export function Hero3DShowcase() {
     setPhase('exploding');
     if (!videoReady) setIsBuffering(true);
     try {
+      fv.playbackRate = DISMANTLE_PLAYBACK_RATE;
       await fv.play();
       if (phaseRef.current !== 'exploding') {
         fv.pause();
@@ -327,6 +330,7 @@ export function Hero3DShowcase() {
     if (fv.currentTime >= 1.8 && fv.currentTime < dur - 0.15) {
       setPhase('reassembling');
       try {
+        fv.playbackRate = DISMANTLE_PLAYBACK_RATE;
         await fv.play();
       } catch {
         settleToAssembled();
@@ -350,6 +354,7 @@ export function Hero3DShowcase() {
     setPhase('full_playing');
     if (!videoReady) setIsBuffering(true);
     try {
+      fv.playbackRate = DISMANTLE_PLAYBACK_RATE;
       await fv.play();
       setVideoReady(true);
       setIsBuffering(false);
@@ -756,8 +761,16 @@ export function Hero3DShowcase() {
                   preload="auto"
                   disablePictureInPicture
                   controlsList="nodownload noplaybackrate"
-                  onLoadedData={() => setVideoReady(true)}
+                  onLoadedData={() => {
+                    if (fullVideoRef.current) {
+                      fullVideoRef.current.playbackRate = DISMANTLE_PLAYBACK_RATE;
+                    }
+                    setVideoReady(true);
+                  }}
                   onCanPlay={() => {
+                    if (fullVideoRef.current) {
+                      fullVideoRef.current.playbackRate = DISMANTLE_PLAYBACK_RATE;
+                    }
                     setVideoReady(true);
                     setIsBuffering(false);
                   }}
