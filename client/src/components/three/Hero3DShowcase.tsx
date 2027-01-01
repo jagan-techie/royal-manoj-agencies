@@ -21,7 +21,11 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSiteConfig } from '../../context/SiteConfigContext';
 import { SHOWCASE_VEHICLES, VehicleHeroKey } from './vehicleMeta';
-import { findDismantledPartAt, type DismantledPartZone } from './dismantledPartsMap';
+import {
+  findDismantledPartAt,
+  polygonToSvgPoints,
+  type DismantledPartZone,
+} from './dismantledPartsMap';
 import { Product } from '../../types';
 import { apiRequest } from '../../lib/api';
 import { isStaticHosting, STATIC_PRODUCTS } from '../../data/staticFallback';
@@ -795,18 +799,36 @@ export function Hero3DShowcase() {
                 </div>
               )}
 
-              {/* Subtle Highlight Box + Accurate Floating Part Name Tooltip when hovering ANY dismantled part */}
+              {/* Exact Contoured SVG Silhouette Highlight + Cursor-Following Part Name Tooltip */}
               {assemblePhase === 'exploded' && hoveredZone && !videoError && (
                 <>
-                  <div
-                    className="pointer-events-none absolute rounded-lg border border-[#F49B5A]/80 bg-[#F49B5A]/[0.08] shadow-[0_0_24px_rgba(244,155,90,0.35)] transition-all duration-150"
-                    style={{
-                      left: `${hoveredZone.box[0]}%`,
-                      top: `${hoveredZone.box[1]}%`,
-                      width: `${hoveredZone.box[2] - hoveredZone.box[0]}%`,
-                      height: `${hoveredZone.box[3] - hoveredZone.box[1]}%`,
-                    }}
-                  />
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+                  >
+                    <defs>
+                      <filter id="rma-part-glow" x="-15%" y="-15%" width="130%" height="130%">
+                        <feDropShadow
+                          dx="0"
+                          dy="0"
+                          stdDeviation="0.55"
+                          floodColor="#F49B5A"
+                          floodOpacity="0.95"
+                        />
+                      </filter>
+                    </defs>
+                    <polygon
+                      points={polygonToSvgPoints(hoveredZone.polygon)}
+                      fill="rgba(244, 155, 90, 0.14)"
+                      stroke="#F8B17C"
+                      strokeWidth="2"
+                      vectorEffect="non-scaling-stroke"
+                      strokeLinejoin="round"
+                      filter="url(#rma-part-glow)"
+                    />
+                  </svg>
                   {!isTouchDevice && (
                     <div
                       className="pointer-events-none absolute z-30 w-max max-w-[230px] rounded-xl border border-[#F49B5A]/55 bg-[#070D1B]/95 px-3 py-2 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md"
