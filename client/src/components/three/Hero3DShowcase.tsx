@@ -21,6 +21,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSiteConfig } from '../../context/SiteConfigContext';
 import { SHOWCASE_VEHICLES, VehicleHeroKey } from './vehicleMeta';
+import { findDismantledPartAt, type DismantledPartZone } from './dismantledPartsMap';
 import { Product } from '../../types';
 import { apiRequest } from '../../lib/api';
 import { isStaticHosting, STATIC_PRODUCTS } from '../../data/staticFallback';
@@ -65,6 +66,8 @@ export function Hero3DShowcase() {
   const [showVideo, setShowVideo] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [hoveredZone, setHoveredZone] = useState<DismantledPartZone | null>(null);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
 
   const [hotspotData, setHotspotData] = useState<Record<VehicleHeroKey, Record<string, Product>>>({
     bolero: {},
@@ -174,6 +177,7 @@ export function Hero3DShowcase() {
     hoveringRef.current = false;
     setShowVideo(false);
     setIsBuffering(false);
+    setHoveredZone(null);
     setPhase('assembled');
     const fv = fullVideoRef.current;
     if (!fv) return;
@@ -366,13 +370,49 @@ export function Hero3DShowcase() {
   const handleAssemblePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || isTouchDevice) return;
     hoveringRef.current = false;
+    setHoveredZone(null);
     void playToAssembled();
   };
 
-  const handleAssembleTap = () => {
+  // Track exact cursor position over the 16:9 dismantled frame to highlight & name the exact part!
+  const handleAssemblePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || isTouchDevice) return;
+    if (phaseRef.current !== 'exploded') {
+      if (hoveredZone) setHoveredZone(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    setCursorPos({ x: xPct, y: yPct });
+    const hit = findDismantledPartAt(currentVehicle.key, xPct, yPct);
+    setHoveredZone((prev) => (prev?.id === hit?.id ? prev : hit));
+  };
+
+  const handleAssembleTap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (videoError) return;
-    if (phaseRef.current === 'exploding' || phaseRef.current === 'exploded') {
+    // If already dismantled on mobile, tapping a specific part names it & lets user jump to catalog
+    if (phaseRef.current === 'exploded') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+        const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+        const hit = findDismantledPartAt(currentVehicle.key, xPct, yPct);
+        if (hit) {
+          setHoveredZone(hit);
+          setCursorPos({ x: xPct, y: yPct });
+          return;
+        }
+      }
       hoveringRef.current = false;
+      setHoveredZone(null);
+      void playToAssembled();
+      return;
+    }
+    if (phaseRef.current === 'exploding') {
+      hoveringRef.current = false;
+      setHoveredZone(null);
       void playToAssembled();
     } else {
       void playToDismantled();
@@ -674,12 +714,25 @@ export function Hero3DShowcase() {
             <div
               onPointerEnter={handleAssemblePointerEnter}
               onPointerLeave={handleAssemblePointerLeave}
-              onClick={() => {
-                if (isTouchDevice) handleAssembleTap();
+              onPointerMove={handleAssemblePointerMove}
+              onClick={(e) => {
+                if (isTouchDevice) {
+                  handleAssembleTap(e);
+                } else if (phaseRef.current === 'exploded' && hoveredZone) {
+                  setAssembleOpen(false);
+                  navigate(
+                    `/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}&category=${encodeURIComponent(hoveredZone.categorySlug)}`
+                  );
+                }
               }}
-              className={`relative aspect-[16/9] max-h-full w-full max-w-[1280px] select-none overflow-hidden rounded-xl bg-[#050609] ${
-                isTouchDevice ? 'cursor-pointer touch-manipulation' : 'cursor-crosshair'
+              className={`relative aspect-[16/9] select-none overflow-hidden rounded-xl bg-[#050609] ${
+                isTouchDevice
+                  ? 'cursor-pointer touch-manipulation'
+                  : hoveredZone
+                    ? 'cursor-pointer'
+                    : 'cursor-crosshair'
               }`}
+              style={{ width: 'min(100%, 1280px, calc((100dvh - 170px) * 16 / 9))' }}
             >
               {/* Layer 1: Assembled Studio Vehicle Image */}
               <img
@@ -741,7 +794,69 @@ export function Hero3DShowcase() {
                   </span>
                 </div>
               )}
+
+              {/* Subtle Highlight Box + Accurate Floating Part Name Tooltip when hovering ANY dismantled part */}
+              {assemblePhase === 'exploded' && hoveredZone && !videoError && (
+                <>
+                  <div
+                    className="pointer-events-none absolute rounded-lg border border-[#F49B5A]/80 bg-[#F49B5A]/[0.08] shadow-[0_0_24px_rgba(244,155,90,0.35)] transition-all duration-150"
+                    style={{
+                      left: `${hoveredZone.box[0]}%`,
+                      top: `${hoveredZone.box[1]}%`,
+                      width: `${hoveredZone.box[2] - hoveredZone.box[0]}%`,
+                      height: `${hoveredZone.box[3] - hoveredZone.box[1]}%`,
+                    }}
+                  />
+                  {!isTouchDevice && (
+                    <div
+                      className="pointer-events-none absolute z-30 w-max max-w-[230px] rounded-xl border border-[#F49B5A]/55 bg-[#070D1B]/95 px-3 py-2 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md"
+                      style={{
+                        left: `${cursorPos.x > 68 ? Math.max(4, cursorPos.x - 2) : Math.min(96, cursorPos.x + 2)}%`,
+                        top: `${cursorPos.y < 18 ? cursorPos.y + 4 : cursorPos.y - 3}%`,
+                        transform: `translate(${cursorPos.x > 68 ? '-100%' : '0%'}, ${cursorPos.y < 18 ? '0%' : '-100%'})`,
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-[#F49B5A]" />
+                        <span className="font-display text-xs font-bold leading-tight text-white">
+                          {hoveredZone.name}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#F8B17C]">
+                        {hoveredZone.hint}
+                      </p>
+                      <p className="mt-0.5 text-[9px] text-[#96A5BD]">
+                        Click to browse matching parts →
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
+
+            {/* Mobile Tap Part Info Pill */}
+            {isTouchDevice && assemblePhase === 'exploded' && hoveredZone && (
+              <div className="absolute bottom-4 left-1/2 z-30 flex w-[calc(100%-24px)] max-w-sm -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-[#F49B5A]/55 bg-[#070D1B]/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md">
+                <div className="min-w-0">
+                  <div className="truncate font-display text-xs font-bold text-white">
+                    {hoveredZone.name}
+                  </div>
+                  <div className="truncate text-[10px] text-[#F8B17C]">{hoveredZone.hint}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssembleOpen(false);
+                    navigate(
+                      `/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}&category=${encodeURIComponent(hoveredZone.categorySlug)}`
+                    );
+                  }}
+                  className="shrink-0 rounded-lg bg-[#F49B5A] px-2.5 py-1.5 text-[10px] font-bold text-[#060B16]"
+                >
+                  Parts →
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Minimal Bottom Hint + 3-Vehicle Switcher */}
@@ -763,7 +878,9 @@ export function Hero3DShowcase() {
                   <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-[#F49B5A]" />
                   <span>
                     {assemblePhase === 'exploded'
-                      ? 'Dismantled view locked — move mouse off vehicle to reassemble'
+                      ? hoveredZone
+                        ? `${hoveredZone.name} — Click to view parts`
+                        : 'Move mouse over any part for its name · Move off vehicle to reassemble'
                       : 'Place mouse on vehicle to stop in dismantled view · Remove to reassemble'}
                   </span>
                 </>
