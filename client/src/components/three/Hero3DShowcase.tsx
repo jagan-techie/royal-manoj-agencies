@@ -799,7 +799,7 @@ export function Hero3DShowcase() {
               {assemblePhase === 'exploded' && hoveredZone && !videoError && (
                 <>
                   <div
-                    className="pointer-events-none absolute rounded-none border-2 border-[#F49B5A] bg-transparent transition-all duration-150"
+                    className="pointer-events-none absolute rounded-none border-2 border-[#F49B5A] bg-[#F49B5A]/[0.08] shadow-[0_0_24px_rgba(244,155,90,0.55),inset_0_0_16px_rgba(244,155,90,0.2)] transition-all duration-150"
                     style={{
                       left: `${hoveredZone.box[0]}%`,
                       top: `${hoveredZone.box[1]}%`,
