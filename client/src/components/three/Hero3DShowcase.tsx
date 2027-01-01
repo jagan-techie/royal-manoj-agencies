@@ -14,6 +14,8 @@ import {
   X,
   MessageCircle,
   Loader2,
+  MousePointer2,
+  Hand,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -32,7 +34,7 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 ScrollTrigger.config({ ignoreMobileResize: true });
 
-type StagePhase = 'assembled' | 'exploding' | 'exploded' | 'reassembling';
+type AssemblePhase = 'assembled' | 'exploding' | 'exploded' | 'reassembling' | 'full_playing';
 
 export function Hero3DShowcase() {
   const navigate = useNavigate();
@@ -41,10 +43,9 @@ export function Hero3DShowcase() {
   const { settings } = useSiteConfig();
 
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
   const fullVideoRef = useRef<HTMLVideoElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const phaseRef = useRef<StagePhase>('assembled');
+  const phaseRef = useRef<AssemblePhase>('assembled');
   const hoveringRef = useRef(false);
   const lastWidthRef = useRef(typeof window !== 'undefined' ? window.innerWidth : 1280);
 
@@ -57,19 +58,13 @@ export function Hero3DShowcase() {
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [showHotspots, setShowHotspots] = useState(false);
 
-  // Inline Studio View hover-to-dismantle state
-  const [stagePhase, setStagePhase] = useState<StagePhase>('assembled');
+  // Full-screen Assemble View interactive video state (Studio View stays pure static photo!)
+  const [assembleOpen, setAssembleOpen] = useState(false);
+  const [assemblePhase, setAssemblePhase] = useState<AssemblePhase>('assembled');
   const [videoReady, setVideoReady] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoError, setVideoError] = useState(false);
-
-  // Full-screen "Assemble View" complete video playback state
-  const [fullscreenOpen, setFullscreenOpen] = useState(false);
-  const [fullVideoEnded, setFullVideoEnded] = useState(false);
-  const [fullVideoPlaying, setFullVideoPlaying] = useState(false);
-  const [fullVideoBuffering, setFullVideoBuffering] = useState(false);
-  const [fullVideoError, setFullVideoError] = useState(false);
 
   const [hotspotData, setHotspotData] = useState<Record<VehicleHeroKey, Record<string, Product>>>({
     bolero: {},
@@ -77,9 +72,9 @@ export function Hero3DShowcase() {
     lorry: {},
   });
 
-  const setPhase = useCallback((next: StagePhase) => {
+  const setPhase = useCallback((next: AssemblePhase) => {
     phaseRef.current = next;
-    setStagePhase(next);
+    setAssemblePhase(next);
   }, []);
 
   const cancelRaf = useCallback(() => {
@@ -174,113 +169,79 @@ export function Hero3DShowcase() {
   const currentVehicle = SHOWCASE_VEHICLES[activeIdx];
   const currentProducts = hotspotData[currentVehicle.key] || {};
 
-  const settleInlineToAssembled = useCallback(() => {
+  const settleToAssembled = useCallback(() => {
     cancelRaf();
     hoveringRef.current = false;
     setShowVideo(false);
     setIsBuffering(false);
     setPhase('assembled');
-    const v = inlineVideoRef.current;
-    if (!v) return;
-    v.pause();
+    const fv = fullVideoRef.current;
+    if (!fv) return;
+    fv.pause();
     try {
-      v.currentTime = 0;
+      fv.currentTime = 0;
     } catch {
       // ignore before metadata
     }
   }, [cancelRaf, setPhase]);
 
-  // Reset inline video cleanly whenever active vehicle changes or unmounts
+  // Manage full-screen Assemble View lifecycle (scroll lock, Escape key, complete cleanup)
   useEffect(() => {
-    cancelRaf();
-    hoveringRef.current = false;
-    setPhase('assembled');
-    setShowVideo(false);
-    setVideoReady(false);
-    setVideoError(false);
-    setIsBuffering(false);
-    const v = inlineVideoRef.current;
-    if (v) {
-      v.pause();
-      try {
-        v.currentTime = 0;
-      } catch {
-        // ignore seek before metadata
-      }
-    }
-    return () => {
+    if (!assembleOpen) {
       cancelRaf();
-    };
-  }, [currentVehicle.key, cancelRaf, setPhase]);
-
-  // Manage full-screen video lifecycle (body scroll lock, Escape key, complete cleanup)
-  useEffect(() => {
-    if (!fullscreenOpen) {
+      hoveringRef.current = false;
+      setShowVideo(false);
+      setVideoReady(false);
+      setIsBuffering(false);
+      setVideoError(false);
+      setPhase('assembled');
       const fv = fullVideoRef.current;
       if (fv) {
         fv.pause();
         fv.removeAttribute('src');
         fv.load();
       }
-      setFullVideoEnded(false);
-      setFullVideoPlaying(false);
-      setFullVideoBuffering(false);
       return;
     }
 
-    setFullVideoEnded(false);
-    setFullVideoError(false);
-    setFullVideoBuffering(true);
+    setVideoError(false);
+    setVideoReady(false);
+    setShowVideo(false);
+    setIsBuffering(false);
+    setPhase('assembled');
+    hoveringRef.current = false;
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreenOpen(false);
+      if (e.key === 'Escape') setAssembleOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
 
-    // Attempt immediate full playback after modal mounts
-    const timer = window.setTimeout(() => {
-      const fv = fullVideoRef.current;
-      if (!fv) return;
-      try {
-        fv.currentTime = 0;
-      } catch {
-        // ignore before metadata
-      }
-      fv.play()
-        .then(() => {
-          setFullVideoPlaying(true);
-          setFullVideoBuffering(false);
-        })
-        .catch(() => setFullVideoBuffering(false));
-    }, 60);
-
     return () => {
-      window.clearTimeout(timer);
+      cancelRaf();
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
       const fv = fullVideoRef.current;
-      if (fv) {
-        fv.pause();
-      }
+      if (fv) fv.pause();
     };
-  }, [fullscreenOpen, currentVehicle.key]);
+  }, [assembleOpen, currentVehicle.key, cancelRaf, setPhase]);
 
-  // Monitor currentTime at 60fps so inline hover video STOPS right at peak dismantled frame (4.0s)
+  // Monitor currentTime at 60fps so hovering inside Assemble View STOPS right at peak dismantled frame (4.0s)
   const watchHoldFrame = useCallback(
     (holdTime: number) => {
       cancelRaf();
       const tick = () => {
-        const v = inlineVideoRef.current;
-        if (!v || phaseRef.current !== 'exploding') {
+        const fv = fullVideoRef.current;
+        if (!fv || phaseRef.current !== 'exploding') {
           rafRef.current = null;
           return;
         }
-        if (v.currentTime >= holdTime) {
-          v.pause();
+        if (fv.currentTime >= holdTime) {
+          fv.pause();
           try {
-            v.currentTime = holdTime;
+            fv.currentTime = holdTime;
           } catch {
             // ignore
           }
@@ -295,25 +256,31 @@ export function Hero3DShowcase() {
     [cancelRaf, setPhase]
   );
 
-  // Play forward from Studio View (0s) -> STOP & HOLD at dismantled view (~4.0s)
+  // Inside Assemble View: hover ON vehicle -> play 0s->4s & STOP in dismantled view
   const playToDismantled = useCallback(async () => {
     if (videoError || !currentVehicle.explodedVideoUrl) return;
-    const v = inlineVideoRef.current;
-    if (!v) return;
+    const fv = fullVideoRef.current;
+    if (!fv) return;
 
     const holdTime = currentVehicle.explodeHoldTime;
     if (phaseRef.current === 'exploded') return;
 
-    if (phaseRef.current === 'reassembling') {
+    if (phaseRef.current === 'reassembling' || phaseRef.current === 'full_playing') {
       cancelRaf();
       try {
-        v.currentTime = Math.max(0, Math.min(holdTime, v.currentTime));
+        if (fv.currentTime >= holdTime) {
+          fv.pause();
+          fv.currentTime = holdTime;
+          setShowVideo(true);
+          setPhase('exploded');
+          return;
+        }
       } catch {
         // ignore
       }
     } else if (phaseRef.current === 'assembled') {
       try {
-        v.currentTime = 0;
+        fv.currentTime = 0;
       } catch {
         // ignore before metadata
       }
@@ -322,9 +289,9 @@ export function Hero3DShowcase() {
     setPhase('exploding');
     if (!videoReady) setIsBuffering(true);
     try {
-      await v.play();
+      await fv.play();
       if (phaseRef.current !== 'exploding') {
-        v.pause();
+        fv.pause();
         return;
       }
       setVideoReady(true);
@@ -344,43 +311,65 @@ export function Hero3DShowcase() {
     watchHoldFrame,
   ]);
 
-  // Smoothly return vehicle back to original assembled Studio View
+  // Inside Assemble View: remove mouse -> smoothly return back to original assembled state
   const playToAssembled = useCallback(async () => {
     cancelRaf();
-    const v = inlineVideoRef.current;
-    if (!v || !showVideo) {
-      settleInlineToAssembled();
+    const fv = fullVideoRef.current;
+    if (!fv || !showVideo) {
+      settleToAssembled();
       return;
     }
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 8.0;
-    if (v.currentTime >= 1.8 && v.currentTime < dur - 0.15) {
+    const dur = Number.isFinite(fv.duration) && fv.duration > 0 ? fv.duration : 8.0;
+    if (fv.currentTime >= 1.8 && fv.currentTime < dur - 0.15) {
       setPhase('reassembling');
       try {
-        await v.play();
+        await fv.play();
       } catch {
-        settleInlineToAssembled();
+        settleToAssembled();
       }
     } else {
-      settleInlineToAssembled();
+      settleToAssembled();
     }
-  }, [cancelRaf, showVideo, setPhase, settleInlineToAssembled]);
+  }, [cancelRaf, showVideo, setPhase, settleToAssembled]);
 
-  // Desktop hover ON the vehicle -> dismantle & STOP at 4.0s; hover OFF -> back to original Studio View
-  const handleVehiclePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse' || isTouchDevice || videoError || fullscreenOpen) return;
+  // Optional button inside Assemble View to watch the full continuous 0s->8s video straight through
+  const playFullVideo = useCallback(async () => {
+    cancelRaf();
+    if (videoError || !currentVehicle.explodedVideoUrl) return;
+    const fv = fullVideoRef.current;
+    if (!fv) return;
+    try {
+      fv.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    setPhase('full_playing');
+    if (!videoReady) setIsBuffering(true);
+    try {
+      await fv.play();
+      setVideoReady(true);
+      setIsBuffering(false);
+      setShowVideo(true);
+    } catch {
+      setIsBuffering(false);
+    }
+  }, [cancelRaf, videoError, currentVehicle.explodedVideoUrl, videoReady, setPhase]);
+
+  // Pointer handlers scoped ONLY to the vehicle inside the full-screen Assemble View
+  const handleAssemblePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || isTouchDevice || videoError) return;
     if (hoveringRef.current) return;
     hoveringRef.current = true;
     void playToDismantled();
   };
 
-  const handleVehiclePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleAssemblePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || isTouchDevice) return;
     hoveringRef.current = false;
     void playToAssembled();
   };
 
-  // Mobile tap toggles inline dismantle hold <-> original assembled view
-  const toggleInlineTap = () => {
+  const handleAssembleTap = () => {
     if (videoError) return;
     if (phaseRef.current === 'exploding' || phaseRef.current === 'exploded') {
       hoveringRef.current = false;
@@ -388,28 +377,6 @@ export function Hero3DShowcase() {
     } else {
       void playToDismantled();
     }
-  };
-
-  // Clicking "Assemble View" opens full-screen and plays the COMPLETE 0s->8s video!
-  const openFullscreenAssembleView = () => {
-    settleInlineToAssembled();
-    setSelectedPart(null);
-    setHoveredPart(null);
-    setFullscreenOpen(true);
-  };
-
-  const replayFullscreenVideo = () => {
-    const fv = fullVideoRef.current;
-    if (!fv) return;
-    setFullVideoEnded(false);
-    try {
-      fv.currentTime = 0;
-    } catch {
-      // ignore
-    }
-    fv.play()
-      .then(() => setFullVideoPlaying(true))
-      .catch(() => undefined);
   };
 
   const vName =
@@ -448,8 +415,6 @@ export function Hero3DShowcase() {
     setHoveredPart(null);
     setSelectedPart(null);
   };
-
-  const isDismantled = stagePhase === 'exploding' || stagePhase === 'exploded';
 
   const activeHotspotKey = selectedPart || hoveredPart;
   const activeHotspotMeta = activeHotspotKey
@@ -554,23 +519,9 @@ export function Hero3DShowcase() {
     );
   };
 
-  // Studio View stage: crisp assembled vehicle normally; hover holds dismantled frame cleanly
+  // Pure static Studio View stage on the homepage (NO hover video here!)
   const renderStudioStage = (mobile: boolean) => {
     const pins = mobile ? currentVehicle.hotspots.slice(0, 5) : currentVehicle.hotspots;
-    const edgeMaskStyle = mobile
-      ? {
-          maskImage:
-            'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
-        }
-      : {
-          maskImage:
-            'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
-          WebkitMaskImage:
-            'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
-        };
-
     return (
       <div
         className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#050609]"
@@ -579,71 +530,33 @@ export function Hero3DShowcase() {
         <AnimatePresence mode="wait">
           <motion.div
             key={currentVehicle.key}
-            initial={{ opacity: 0, scale: 1.015 }}
+            initial={{ opacity: 0, scale: 1.02 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.99 }}
-            transition={{ duration: 0.32, ease: 'easeOut' }}
-            onPointerEnter={handleVehiclePointerEnter}
-            onPointerLeave={handleVehiclePointerLeave}
-            onClick={(e) => {
-              if (mobile || isTouchDevice) {
-                e.stopPropagation();
-                toggleInlineTap();
-              }
-            }}
-            className={`relative aspect-[16/9] select-none ${
-              mobile ? 'w-full touch-manipulation' : 'w-full max-w-[1180px] cursor-pointer'
-            }`}
+            transition={{ duration: 0.35, ease: 'easeOut' }}
+            className={`relative aspect-[16/9] ${mobile ? 'w-full' : 'w-full max-w-[1180px]'}`}
           >
-            {/* Layer 1: Original assembled Studio View image */}
             <img
               src={currentVehicle.image}
               alt={vName}
               draggable={false}
-              style={edgeMaskStyle}
-              className={`absolute inset-0 h-full w-full select-none object-contain transition-opacity duration-300 ease-out ${
-                showVideo && videoReady && !videoError ? 'opacity-0' : 'opacity-100'
-              }`}
+              className="h-full w-full select-none object-contain"
+              style={
+                mobile
+                  ? {
+                      maskImage:
+                        'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+                      WebkitMaskImage:
+                        'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+                    }
+                  : {
+                      maskImage:
+                        'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
+                      WebkitMaskImage:
+                        'radial-gradient(ellipse 68% 72% at 52% 52%, black 52%, transparent 98%)',
+                    }
+              }
             />
-
-            {/* Layer 2: Inline hover video (stops & freezes at peak dismantled frame 4.0s) */}
-            {!videoError && (
-              <video
-                ref={inlineVideoRef}
-                key={currentVehicle.key}
-                src={currentVehicle.explodedVideoUrl}
-                poster={currentVehicle.image}
-                muted
-                playsInline
-                preload="metadata"
-                disablePictureInPicture
-                controlsList="nodownload noplaybackrate"
-                style={edgeMaskStyle}
-                onLoadedData={() => setVideoReady(true)}
-                onCanPlay={() => {
-                  setVideoReady(true);
-                  setIsBuffering(false);
-                }}
-                onWaiting={() => {
-                  if (phaseRef.current === 'exploding' || phaseRef.current === 'reassembling') {
-                    setIsBuffering(true);
-                  }
-                }}
-                onPlaying={() => {
-                  setVideoReady(true);
-                  setIsBuffering(false);
-                  setShowVideo(true);
-                }}
-                onEnded={() => settleInlineToAssembled()}
-                onError={() => {
-                  setVideoError(true);
-                  settleInlineToAssembled();
-                }}
-                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition-opacity duration-300 ease-out ${
-                  showVideo && videoReady ? 'opacity-100' : 'opacity-0'
-                }`}
-              />
-            )}
 
             {/* Seamless 4-edge gradient feathering */}
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_52%_52%,transparent_48%,rgba(5,6,9,0.7)_76%,#050609_96%)]" />
@@ -651,16 +564,6 @@ export function Hero3DShowcase() {
             <div className="pointer-events-none absolute inset-y-0 right-0 w-[18%] bg-gradient-to-l from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-[14%] bg-gradient-to-b from-[#050609] to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[16%] bg-gradient-to-t from-[#050609] to-transparent" />
-
-            {/* Subtle buffering pill */}
-            {isBuffering && !videoError && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F49B5A]" />
-                  Loading...
-                </span>
-              </div>
-            )}
 
             {/* Calibrated interactive component pins */}
             {showHotspots &&
@@ -679,7 +582,7 @@ export function Hero3DShowcase() {
                       setSelectedPart((prev) => (prev === hs.key ? null : hs.key));
                     }}
                     aria-label={`Inspect ${hs.label}`}
-                    className={`group absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border touch-manipulation transition-all ${
+                    className={`group absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border touch-manipulation transition-all ${
                       mobile ? 'flex h-6 w-6 items-center justify-center' : 'flex h-4 w-4 items-center justify-center'
                     } ${
                       isActive
@@ -703,10 +606,14 @@ export function Hero3DShowcase() {
     );
   };
 
-  // Full-screen video player overlay triggered by clicking "Assemble View"
-  const renderFullscreenOverlay = () => (
+  // Full-screen Assemble View interactive video section:
+  // - Hover ON vehicle -> plays 0s->4s and STOPS in dismantled view!
+  // - Remove mouse -> smoothly reassembles back to original!
+  // - Mobile tap toggles dismantle hold <-> original!
+  // - "Play Full" button replays the full 0s->8s video straight through.
+  const renderAssembleFullscreen = () => (
     <AnimatePresence>
-      {fullscreenOpen && (
+      {assembleOpen && (
         <motion.div
           key="assemble-fullscreen-backdrop"
           initial={{ opacity: 0 }}
@@ -718,7 +625,7 @@ export function Hero3DShowcase() {
           aria-label={`${vName} — ${t('hero.assembleView')}`}
           className="preserve-dark fixed inset-0 z-[130] flex flex-col bg-[#03050A] overscroll-contain"
         >
-          {/* Minimal Top Bar */}
+          {/* Header */}
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#050811]/95 px-4 py-3 sm:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#F8B17C]">
@@ -732,20 +639,29 @@ export function Hero3DShowcase() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {!fullVideoError && (
+              {!videoError && (
                 <button
                   type="button"
-                  onClick={replayFullscreenVideo}
+                  onClick={() => void playFullVideo()}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#F49B5A]/45 bg-[#F49B5A]/15 px-3.5 text-xs font-semibold text-[#FCD0AD] transition-colors hover:bg-[#F49B5A] hover:text-[#060B16] touch-manipulation"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t('hero.explodedReplay')}</span>
+                  {assemblePhase === 'full_playing' ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{t('hero.explodedReplay')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span className="hidden sm:inline">Play Full</span>
+                    </>
+                  )}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setFullscreenOpen(false)}
-                aria-label="Close full screen video"
+                onClick={() => setAssembleOpen(false)}
+                aria-label="Close Assemble View"
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] text-white transition-colors hover:border-[#F49B5A]/60 hover:bg-[#F49B5A]/20 touch-manipulation"
               >
                 <X className="h-5 w-5" />
@@ -753,97 +669,125 @@ export function Hero3DShowcase() {
             </div>
           </div>
 
-          {/* Full-Screen Complete Video Playback Area (0s -> 8s) */}
-          <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#03050A] p-2 sm:p-4">
-            {fullVideoError ? (
-              <div className="flex flex-col items-center gap-3 text-center">
-                <img
-                  src={currentVehicle.image}
-                  alt={vName}
-                  className="max-h-[75dvh] max-w-full rounded-xl object-contain"
-                />
-                <p className="text-xs text-[#96A5BD]">
-                  Video unavailable — showing assembled studio view.
-                </p>
-              </div>
-            ) : (
-              <video
-                ref={fullVideoRef}
-                key={`full-${currentVehicle.key}`}
-                src={currentVehicle.explodedVideoUrl}
-                poster={currentVehicle.image}
-                autoPlay
-                muted
-                playsInline
-                preload="auto"
-                disablePictureInPicture
-                controlsList="nodownload"
-                onClick={() => {
-                  const fv = fullVideoRef.current;
-                  if (!fv) return;
-                  if (fullVideoEnded) {
-                    replayFullscreenVideo();
-                  } else if (fv.paused) {
-                    fv.play().then(() => setFullVideoPlaying(true)).catch(() => undefined);
-                  } else {
-                    fv.pause();
-                    setFullVideoPlaying(false);
-                  }
-                }}
-                onCanPlay={() => setFullVideoBuffering(false)}
-                onWaiting={() => setFullVideoBuffering(true)}
-                onPlaying={() => {
-                  setFullVideoBuffering(false);
-                  setFullVideoPlaying(true);
-                  setFullVideoEnded(false);
-                }}
-                onPause={() => setFullVideoPlaying(false)}
-                onEnded={() => {
-                  setFullVideoPlaying(false);
-                  setFullVideoEnded(true);
-                }}
-                onError={() => {
-                  setFullVideoError(true);
-                  setFullVideoBuffering(false);
-                }}
-                className="h-full max-h-full w-full cursor-pointer object-contain"
+          {/* Interactive Vehicle Area (hover to STOP in dismantled view; leave to return assembled) */}
+          <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#03050A] p-2 sm:p-6">
+            <div
+              onPointerEnter={handleAssemblePointerEnter}
+              onPointerLeave={handleAssemblePointerLeave}
+              onClick={() => {
+                if (isTouchDevice) handleAssembleTap();
+              }}
+              className={`relative aspect-[16/9] max-h-full w-full max-w-[1280px] select-none overflow-hidden rounded-xl bg-[#050609] ${
+                isTouchDevice ? 'cursor-pointer touch-manipulation' : 'cursor-crosshair'
+              }`}
+            >
+              {/* Layer 1: Assembled Studio Vehicle Image */}
+              <img
+                src={currentVehicle.image}
+                alt={vName}
+                draggable={false}
+                className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ease-out ${
+                  showVideo && videoReady && !videoError ? 'opacity-0' : 'opacity-100'
+                }`}
               />
-            )}
 
-            {fullVideoBuffering && !fullVideoError && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#F49B5A]" />
-                  Loading full video...
-                </span>
-              </div>
-            )}
+              {/* Layer 2: Exploded-View Video (loaded ONLY when Assemble View opens) */}
+              {!videoError && (
+                <video
+                  ref={fullVideoRef}
+                  key={`assemble-${currentVehicle.key}`}
+                  src={currentVehicle.explodedVideoUrl}
+                  poster={currentVehicle.image}
+                  muted
+                  playsInline
+                  preload="auto"
+                  disablePictureInPicture
+                  controlsList="nodownload noplaybackrate"
+                  onLoadedData={() => setVideoReady(true)}
+                  onCanPlay={() => {
+                    setVideoReady(true);
+                    setIsBuffering(false);
+                  }}
+                  onWaiting={() => {
+                    if (
+                      phaseRef.current === 'exploding' ||
+                      phaseRef.current === 'reassembling' ||
+                      phaseRef.current === 'full_playing'
+                    ) {
+                      setIsBuffering(true);
+                    }
+                  }}
+                  onPlaying={() => {
+                    setVideoReady(true);
+                    setIsBuffering(false);
+                    setShowVideo(true);
+                  }}
+                  onEnded={() => settleToAssembled()}
+                  onError={() => {
+                    setVideoError(true);
+                    settleToAssembled();
+                  }}
+                  className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ease-out ${
+                    showVideo && videoReady ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              )}
 
-            {fullVideoEnded && !fullVideoError && (
-              <button
-                type="button"
-                onClick={replayFullscreenVideo}
-                className="absolute bottom-6 left-1/2 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-[#F49B5A] px-5 py-2.5 text-xs font-bold text-[#060B16] shadow-2xl transition-colors hover:bg-[#F8B17C] touch-manipulation"
-              >
-                <RotateCcw className="h-4 w-4" />
-                {t('hero.explodedReplay')}
-              </button>
-            )}
+              {isBuffering && !videoError && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#F49B5A]/45 bg-[#060B16]/85 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#F49B5A]" />
+                    Loading...
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
 
-            {!fullVideoPlaying && !fullVideoEnded && !fullVideoBuffering && !fullVideoError && (
-              <button
-                type="button"
-                onClick={() => {
-                  fullVideoRef.current?.play().then(() => setFullVideoPlaying(true)).catch(() => undefined);
-                }}
-                aria-label="Play video"
-                className="absolute inset-0 flex items-center justify-center"
-              >
-                <span className="flex h-16 w-16 items-center justify-center rounded-full border border-[#F49B5A]/60 bg-[#070B14]/85 text-[#F49B5A] shadow-2xl backdrop-blur-md">
-                  <Play className="h-7 w-7 fill-[#F49B5A] pl-0.5" />
-                </span>
-              </button>
-            )}
+          {/* Minimal Bottom Hint + 3-Vehicle Switcher */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-[#050811]/95 px-4 py-3 sm:px-6">
+            <div className="inline-flex items-center gap-2 text-xs text-[#96A5BD]">
+              {videoError ? (
+                <span>Animation unavailable — showing assembled vehicle view.</span>
+              ) : isTouchDevice ? (
+                <>
+                  <Hand className="h-3.5 w-3.5 shrink-0 text-[#F49B5A]" />
+                  <span>
+                    {assemblePhase === 'exploded' || assemblePhase === 'exploding'
+                      ? 'Tap vehicle to return assembled'
+                      : 'Tap vehicle to hold dismantled view'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-[#F49B5A]" />
+                  <span>
+                    {assemblePhase === 'exploded'
+                      ? 'Dismantled view locked — move mouse off vehicle to reassemble'
+                      : 'Place mouse on vehicle to stop in dismantled view · Remove to reassemble'}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-[#0E172B] p-1">
+              {SHOWCASE_VEHICLES.map((v, i) => (
+                <button
+                  key={v.key}
+                  type="button"
+                  onClick={() => jumpToVehicle(i)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider touch-manipulation transition-colors ${
+                    activeIdx === i ? 'bg-[#F49B5A] text-[#060B16]' : 'text-[#96A5BD] hover:text-white'
+                  }`}
+                >
+                  {v.key === 'bolero'
+                    ? t('hero.tabBolero')
+                    : v.key === 'eicher'
+                      ? t('hero.tabEicher')
+                      : t('hero.tabLorry')}
+                </button>
+              ))}
+            </div>
           </div>
         </motion.div>
       )}
@@ -862,17 +806,18 @@ export function Hero3DShowcase() {
             {renderStudioStage(true)}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060B16] to-transparent" />
 
-            {/* Full-Screen Assemble View Button */}
             <button
               type="button"
-              onClick={openFullscreenAssembleView}
+              onClick={() => {
+                setSelectedPart(null);
+                setAssembleOpen(true);
+              }}
               className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#F49B5A]/60 bg-[#F49B5A] px-3 py-1.5 text-[11px] font-bold text-[#060B16] shadow-lg touch-manipulation transition-colors hover:bg-[#F8B17C]"
             >
               <Maximize2 className="h-3 w-3" />
               {t('hero.assembleView')}
             </button>
 
-            {/* Right Pin Toggle Control */}
             <button
               type="button"
               onClick={() =>
@@ -895,11 +840,7 @@ export function Hero3DShowcase() {
             </button>
 
             <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#060B16]/75 px-3 py-0.5 text-[10px] font-semibold text-[#CCD5E3]">
-              {showHotspots
-                ? 'Tap pins to inspect parts'
-                : isDismantled
-                  ? 'Tap vehicle to reassemble'
-                  : 'Tap vehicle to hold dismantled view'}
+              {showHotspots ? 'Tap pins to inspect parts' : 'Tap target icon for part pins'}
             </div>
           </div>
 
@@ -910,7 +851,6 @@ export function Hero3DShowcase() {
           </AnimatePresence>
 
           <div className="flex flex-col gap-4 px-4 pt-2">
-            {/* 3-Vehicle Switcher */}
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -994,12 +934,12 @@ export function Hero3DShowcase() {
           </div>
         </section>
 
-        {renderFullscreenOverlay()}
+        {renderAssembleFullscreen()}
       </>
     );
   }
 
-  // ---------------- DESKTOP FULL-SCREEN STUDIO SHOWROOM ----------------
+  // ---------------- DESKTOP PURE STUDIO SHOWROOM ----------------
   return (
     <>
       <section
@@ -1007,7 +947,7 @@ export function Hero3DShowcase() {
         className="preserve-dark relative h-[100dvh] min-h-[600px] w-full overflow-hidden bg-[#050609]"
         aria-label="Royal Manoj Agencies — Vehicle Showroom"
       >
-        {/* Studio View stage: hover directly on vehicle -> dismantle & freeze; leave -> original */}
+        {/* Pure static Studio View photo stage */}
         <div className="absolute inset-0 flex items-center justify-center lg:pl-[330px]">
           {renderStudioStage(false)}
         </div>
@@ -1047,7 +987,7 @@ export function Hero3DShowcase() {
 
             <p className="mt-4 max-w-[390px] text-[14px] leading-[1.68] text-[#96A5BD]">{vDesc}</p>
 
-            {/* Primary Actions: Explore CTA + Full-Screen "Assemble View" + Pin Toggle */}
+            {/* Primary Actions: Explore CTA + Full-Screen Assemble View + Pin Toggle */}
             <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-2.5">
               <Link
                 to={`/catalog?vehicle=${encodeURIComponent(currentVehicle.vehicleSlug)}`}
@@ -1059,7 +999,11 @@ export function Hero3DShowcase() {
 
               <button
                 type="button"
-                onClick={openFullscreenAssembleView}
+                onClick={() => {
+                  setSelectedPart(null);
+                  setHoveredPart(null);
+                  setAssembleOpen(true);
+                }}
                 className="inline-flex h-[42px] items-center gap-2 rounded-lg border border-[#F49B5A]/55 bg-[#F49B5A]/15 px-4 text-xs font-semibold text-[#FCD0AD] backdrop-blur-md transition-all hover:border-[#F49B5A] hover:bg-[#F49B5A] hover:text-[#060B16]"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
@@ -1090,7 +1034,7 @@ export function Hero3DShowcase() {
             <p className="mt-3 text-[11px] font-medium text-[#F8B17C]/90">
               {showHotspots
                 ? 'Hover or click highlighted pins on the vehicle to inspect parts'
-                : 'Hover over the vehicle to hold dismantled view · Click Assemble View for full video'}
+                : 'Click Assemble View to open the interactive dismantled view'}
             </p>
 
             <div className="mt-5 grid grid-cols-3 gap-x-5 gap-y-2 border-t border-white/[0.08] pt-3.5">
@@ -1182,7 +1126,7 @@ export function Hero3DShowcase() {
         </div>
       </section>
 
-      {renderFullscreenOverlay()}
+      {renderAssembleFullscreen()}
     </>
   );
 }
