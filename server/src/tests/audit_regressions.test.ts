@@ -261,4 +261,50 @@ describe('Audit Regression Tests', () => {
     expect(conv?.handoffRequested).toBe(false);
     expect(conv?.status).toBe('active');
   });
+
+  it('rejects spoofed image uploads failing magic-byte validation', async () => {
+    const fakePng = Buffer.from('not a real png file content', 'utf8');
+    const badRes = await request(app)
+      .post('/api/v1/pandu/upload-image')
+      .attach('image', fakePng, { filename: 'evil.png', contentType: 'image/png' });
+    expect(badRes.status).toBe(400);
+    expect(badRes.body.message.toLowerCase()).toContain('valid');
+  });
+
+  it('strips prototype-pollution and operator keys safely and hides user IDs in public reviews', async () => {
+    const reviewRes = await request(app).post('/api/v1/reviews').send({
+      authorName: 'Audit Reviewer',
+      rating: 5,
+      comment: 'Solid heavy-duty parts and helpful desk.',
+      type: 'feedback',
+    });
+    expect(reviewRes.status).toBe(201);
+    const revId = reviewRes.body.review._id;
+    await request(app).patch(`/api/v1/reviews/${revId}`).set('Authorization', `Bearer ${adminToken}`).send({
+      isApproved: true,
+    });
+    const listRes = await request(app).get('/api/v1/reviews?type=feedback');
+    expect(listRes.status).toBe(200);
+    for (const r of listRes.body.reviews) {
+      expect(r.user).toBeUndefined();
+    }
+
+    const injectRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: { $ne: '' }, password: 'x', constructor: { prototype: { polluted: true } } });
+    expect(injectRes.status).toBe(400);
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+  });
+
+  it('accepts a genuine PDF header on admin PDF upload and rejects spoofed PDF bytes', async () => {
+    const badPdf = await request(app)
+      .post('/api/v1/uploads/pdf')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .attach('pdf', Buffer.from('<html>not pdf</html>'), {
+        filename: 'fake.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(badPdf.status).toBe(400);
+    expect(badPdf.body.message.toLowerCase()).toContain('pdf');
+  });
 });

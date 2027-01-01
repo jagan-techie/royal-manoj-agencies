@@ -9,6 +9,7 @@ export interface AuthRequest extends Request {
 
 export function signToken(userId: string, role: UserRole): string {
   return jwt.sign({ sub: userId, role }, env.jwtSecret, {
+    algorithm: 'HS256',
     expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'],
   });
 }
@@ -29,7 +30,9 @@ export async function protect(req: AuthRequest, res: Response, next: NextFunctio
   }
 
   try {
-    const payload = jwt.verify(token, env.jwtSecret) as { sub: string; role: UserRole };
+    const payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+    }) as { sub: string; role: UserRole };
     const user = await User.findById(payload.sub);
     if (!user || !user.isActive) {
       res.status(401).json({ success: false, message: 'Account not found or inactive.' });
@@ -51,7 +54,9 @@ export async function optionalAuth(
   if (!token) return next();
 
   try {
-    const payload = jwt.verify(token, env.jwtSecret) as { sub: string };
+    const payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+    }) as { sub: string };
     const user = await User.findById(payload.sub);
     if (user && user.isActive) {
       req.user = user;

@@ -31,7 +31,7 @@ router.get(
     const filter: Record<string, unknown> = { isApproved: true };
     if (req.query.productId) filter.product = String(req.query.productId);
     if (req.query.type) filter.type = String(req.query.type);
-    const reviews = await Review.find(filter).sort({ createdAt: -1 }).limit(50).lean();
+    const reviews = await Review.find(filter).select('-user').sort({ createdAt: -1 }).limit(50).lean();
     res.json({ success: true, reviews });
   })
 );

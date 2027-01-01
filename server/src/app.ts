@@ -36,15 +36,15 @@ export function createApp() {
     })
   );
 
-  // CORS allowlist
-  const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim());
+  // CORS allowlist (reject cleanly without throwing 500 error traces)
+  const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim()).filter(Boolean);
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin || allowedOrigins.includes(origin) || !env.isProd) {
           callback(null, true);
         } else {
-          callback(new Error('Origin not allowed by CORS'));
+          callback(null, false);
         }
       },
       credentials: true,
@@ -61,8 +61,17 @@ export function createApp() {
 
   app.use('/api', generalLimiter);
 
-  // Serve locally uploaded images (when Cloudinary isn't configured)
-  app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+  // Serve locally uploaded images (when Cloudinary isn't configured) with strict MIME sniffing protection
+  app.use(
+    '/uploads',
+    express.static(path.resolve(process.cwd(), 'uploads'), {
+      dotfiles: 'ignore',
+      index: false,
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      },
+    })
+  );
 
   // Health endpoint
   app.get('/api/v1/health', (_req, res) => {

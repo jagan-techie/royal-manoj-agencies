@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import crypto from 'crypto';
 import { protect, authorize } from '../middleware/auth.js';
-import { uploadImage, uploadMultipleImages, uploadPdf } from '../middleware/upload.js';
+import { uploadImage, uploadMultipleImages, uploadPdf, assertValidImageBuffer, assertValidPdfBuffer } from '../middleware/upload.js';
 import { cloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
 import { asyncHandler, AppError } from '../middleware/errorHandler.js';
 
@@ -11,6 +11,7 @@ const router = Router();
 const LOCAL_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
 
 async function persistUploadedFile(file: Express.Multer.File) {
+  assertValidImageBuffer(file.buffer, file.mimetype);
   if (isCloudinaryConfigured) {
     const result = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
@@ -79,6 +80,7 @@ router.post(
     if (!req.file) {
       throw new AppError('Please attach a PDF file under the "pdf" field.', 400);
     }
+    assertValidPdfBuffer(req.file.buffer);
 
     if (isCloudinaryConfigured) {
       const result = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {

@@ -25,3 +25,11 @@ export const formLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: 'Submission limit reached. Please wait a few minutes.' },
 });
+
+export const trackLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: env.nodeEnv === 'test' ? 500 : 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many tracking lookup attempts. Please wait a few minutes.' },
+});

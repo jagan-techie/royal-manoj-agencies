@@ -27,6 +27,8 @@ export function validate(schema: ZodSchema, source: 'body' | 'query' | 'params' 
   };
 }
 
+const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function stripDangerousKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(stripDangerousKeys);
@@ -34,7 +36,7 @@ function stripDangerousKeys(value: unknown): unknown {
   if (value && typeof value === 'object' && !(value instanceof Date)) {
     const clean: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k.startsWith('$') || k.includes('.')) {
+      if (k.startsWith('$') || k.includes('.') || BLOCKED_KEYS.has(k)) {
         continue;
       }
       clean[k] = stripDangerousKeys(v);
@@ -44,13 +46,16 @@ function stripDangerousKeys(value: unknown): unknown {
   return value;
 }
 
-/** Prevents MongoDB operator injection ($gt, $ne, dot-paths) in body & query */
+/** Prevents MongoDB operator injection ($gt, $ne, dot-paths) and prototype pollution */
 export function sanitizeNoSql(req: Request, _res: Response, next: NextFunction): void {
   if (req.body && typeof req.body === 'object') {
     req.body = stripDangerousKeys(req.body);
   }
   if (req.query && typeof req.query === 'object') {
     req.query = stripDangerousKeys(req.query) as Request['query'];
+  }
+  if (req.params && typeof req.params === 'object') {
+    req.params = stripDangerousKeys(req.params) as Request['params'];
   }
   next();
 }

@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth.js';
+import { assertValidImageBuffer } from '../middleware/upload.js';
 import { asyncHandler, AppError } from '../middleware/errorHandler.js';
 import { env } from '../config/env.js';
 import {
@@ -251,6 +252,7 @@ export const uploadChatImage = asyncHandler(async (req: AuthRequest, res: Respon
   if (!req.file) {
     throw new AppError('Please attach an image file (JPG, PNG, or WEBP up to 5MB).', 400);
   }
+  assertValidImageBuffer(req.file.buffer, req.file.mimetype);
   const uploadDir = path.resolve(process.cwd(), 'uploads', 'pandu');
   await fs.mkdir(uploadDir, { recursive: true });
   const ext = path.extname(req.file.originalname).toLowerCase() || '.jpg';

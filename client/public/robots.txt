@@ -4,4 +4,4 @@ Disallow: /admin
 Disallow: /cart
 Disallow: /wholesale
 
-Sitemap: /sitemap.xml
+Sitemap: https://royal-manoj-agencies.vercel.app/sitemap.xml

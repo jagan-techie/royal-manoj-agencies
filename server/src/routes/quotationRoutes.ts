@@ -4,7 +4,7 @@ import { Quotation } from '../models/Quotation.js';
 import { Notification } from '../models/Notification.js';
 import { protect, authorize, optionalAuth, AuthRequest } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { formLimiter } from '../middleware/rateLimit.js';
+import { formLimiter, trackLimiter } from '../middleware/rateLimit.js';
 import { generateReference } from '../services/pricingService.js';
 import { notifyOrderOrQuoteCreated } from '../services/emailService.js';
 import { asyncHandler, AppError } from '../middleware/errorHandler.js';
@@ -85,6 +85,7 @@ router.post(
 
 router.get(
   '/track',
+  trackLimiter,
   asyncHandler(async (req, res: Response) => {
     const ref = String(req.query.ref || '').trim().toUpperCase();
     const contact = String(req.query.contact || '').trim().toLowerCase();

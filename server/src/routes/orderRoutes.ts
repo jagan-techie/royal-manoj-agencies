@@ -7,7 +7,7 @@ import { Inventory } from '../models/Inventory.js';
 import { Notification } from '../models/Notification.js';
 import { protect, authorize, optionalAuth, AuthRequest } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { formLimiter } from '../middleware/rateLimit.js';
+import { formLimiter, trackLimiter } from '../middleware/rateLimit.js';
 import { resolveUnitPrice, generateReference } from '../services/pricingService.js';
 import { notifyOrderOrQuoteCreated } from '../services/emailService.js';
 import { toCsv } from '../services/inventoryService.js';
@@ -185,6 +185,7 @@ router.post(
 
 router.get(
   '/track',
+  trackLimiter,
   asyncHandler(async (req, res: Response) => {
     const ref = String(req.query.ref || '').trim().toUpperCase();
     const contact = String(req.query.contact || '').trim().toLowerCase();

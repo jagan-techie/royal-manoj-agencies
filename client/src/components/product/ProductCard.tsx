@@ -47,6 +47,7 @@ export function ProductCard({ product, view = 'grid' }: { product: Product; view
               alt={product.name}
               className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
               loading="lazy"
+              decoding="async"
             />
           ) : (
             <div className="flex flex-col items-center gap-1 text-[#5B6270]">
@@ -137,6 +138,7 @@ export function ProductCard({ product, view = 'grid' }: { product: Product; view
             src={imgUrl}
             alt={product.name}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         ) : (
