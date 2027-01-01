@@ -133,7 +133,7 @@ export function HomePage() {
       subtitle: 'Cross-Compatible LCV, MDV & HCV Spares',
       slug: 'commercial',
       tag: 'Universal',
-      image: assetUrl('/images/vehicles/eicher-hero.jpg'),
+      image: assetUrl('/images/vehicles/passenger-hero.jpg'),
       desc: t('home.vcat.commercial.desc'),
     },
   ];
