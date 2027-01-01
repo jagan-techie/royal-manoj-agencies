@@ -152,6 +152,14 @@ export function ProductDetailPage() {
 
   const submitReview = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticHosting()) {
+      const msg = `Product Review (${revRating}/5★) — ${product.name} (${product.partNumber})\nName: ${revName}${revCompany ? ` (${revCompany})` : ''}\n${revComment}`;
+      const url = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      showToast('Thank you! Opening WhatsApp to share your review with our team.', 'success');
+      setRevComment('');
+      return;
+    }
     setRevSubmitting(true);
     try {
       await apiRequest('/reviews', {

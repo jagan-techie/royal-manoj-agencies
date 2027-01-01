@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSiteConfig } from '../context/SiteConfigContext';
 import { useToast } from '../context/ToastContext';
+import { isStaticHosting } from '../data/staticFallback';
 import { BrandLogo } from '../components/ui/BrandLogo';
 
 export function AuthPage() {
   const { login, register } = useAuth();
+  const { settings } = useSiteConfig();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [sp] = useSearchParams();
@@ -33,6 +36,13 @@ export function AuthPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticHosting()) {
+      showToast(
+        `Account login is unavailable in static preview mode. Please contact ${settings.phone || 'our shop desk'} on WhatsApp for wholesale registration or orders.`,
+        'info'
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       if (mode === 'login') {

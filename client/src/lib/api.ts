@@ -73,6 +73,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (contentType.includes('application/json')) {
     return (await res.json()) as T;
   }
+  if (contentType.includes('text/html')) {
+    throw new ApiError(
+      'Backend API is not connected on this deployment. Please contact us on WhatsApp or call our shop desk.',
+      503
+    );
+  }
   return (await res.text()) as unknown as T;
 }
 

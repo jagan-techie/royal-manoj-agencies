@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSiteConfig } from '../context/SiteConfigContext';
 import { useToast } from '../context/ToastContext';
 import { apiRequest } from '../lib/api';
+import { isStaticHosting } from '../data/staticFallback';
 import { formatMoney, getEffectiveTier, buildWhatsAppUrl } from '../lib/format';
 import { EmptyState } from '../components/ui/Primitives';
 
@@ -83,6 +84,27 @@ export function CartPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) return;
+    if (isStaticHosting()) {
+      const lines = items.map(
+        (i, idx) => `${idx + 1}. ${i.product.name} (${i.product.partNumber}) × ${i.qty}`
+      );
+      const msg = [
+        `${mode === 'order' ? 'New Order Request' : 'Bulk Quotation Request'} — ${settings.businessName}`,
+        `Name: ${form.name}`,
+        form.companyName ? `Company: ${form.companyName}` : '',
+        `Phone: ${form.phone}`,
+        `Email: ${form.email}`,
+        form.address || form.city ? `Delivery: ${[form.address, form.city, form.state, form.postalCode].filter(Boolean).join(', ')}` : '',
+        '',
+        'Items:',
+        ...lines,
+        form.notes ? `\nNotes: ${form.notes}` : '',
+      ].filter(Boolean).join('\n');
+      const waTarget = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (waTarget) window.open(waTarget, '_blank', 'noopener,noreferrer');
+      showToast('Opening your full parts list on WhatsApp for instant confirmation!', 'success');
+      return;
+    }
     setSubmitting(true);
     try {
       if (mode === 'order') {

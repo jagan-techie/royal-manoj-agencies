@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { SectionHeading } from '../ui/Primitives';
 import { useSiteConfig } from '../../context/SiteConfigContext';
+import { buildWhatsAppUrl } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -31,7 +32,7 @@ interface StoryItem {
 }
 
 export function FeedbackStoriesSection() {
-  const { testimonials } = useSiteConfig();
+  const { testimonials, settings } = useSiteConfig();
   const { user } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -109,6 +110,15 @@ export function FeedbackStoriesSection() {
     e.preventDefault();
     if (form.comment.trim().length < 5) {
       showToast('Please write a short story (at least 5 characters).', 'error');
+      return;
+    }
+    if (isStaticHosting()) {
+      const msg = `Customer Story (${form.rating}/5★) — ${settings.businessName}\nName: ${form.authorName.trim()}${form.companyName.trim() ? ` (${form.companyName.trim()})` : ''}${form.title.trim() ? `\nTitle: ${form.title.trim()}` : ''}\n${form.comment.trim()}`;
+      const url = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      setSubmitted(true);
+      setForm((prev) => ({ ...prev, title: '', comment: '', rating: 5 }));
+      showToast('Thank you! Opening WhatsApp to share your story with our team.', 'success');
       return;
     }
     setSubmitting(true);

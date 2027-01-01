@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { apiRequest } from '../lib/api';
+import { isStaticHosting } from '../data/staticFallback';
 import { buildWhatsAppUrl, buildGoogleMapsUrl, buildGoogleMapsEmbedUrl } from '../lib/format';
 
 export function ContactPage() {
@@ -74,6 +75,24 @@ export function ContactPage() {
 
   const handleEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticHosting()) {
+      const msg = [
+        `New ${form.enquiryType} enquiry (${form.customerType}) — ${settings.businessName}`,
+        `Name: ${form.customerName}`,
+        form.companyName ? `Company: ${form.companyName}` : '',
+        `Phone: ${form.phone}`,
+        `Email: ${form.email}`,
+        form.productName ? `Part: ${form.productName}` : '',
+        form.partNumber ? `Part No: ${form.partNumber}` : '',
+        `Qty: ${form.quantity}`,
+        `Message: ${form.message}`,
+      ].filter(Boolean).join('\n');
+      const targetUrl = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (targetUrl) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      setSubmittedRef('WHATSAPP');
+      showToast('Opening your enquiry on WhatsApp for instant response!', 'success');
+      return;
+    }
     setSending(true);
     try {
       const res = await apiRequest<{ success: boolean; enquiry: { referenceNumber: string } }>(
@@ -97,6 +116,14 @@ export function ContactPage() {
 
   const handleFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticHosting()) {
+      const msg = `Customer Feedback (${fb.rating}/5★) — ${settings.businessName}\nName: ${fb.authorName}${fb.companyName ? ` (${fb.companyName})` : ''}\n${fb.comment}`;
+      const targetUrl = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (targetUrl) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      setFb({ ...fb, comment: '' });
+      showToast('Thank you! Opening WhatsApp to share your feedback with our team.', 'success');
+      return;
+    }
     setSending(true);
     try {
       await apiRequest('/reviews', {
@@ -331,10 +358,17 @@ export function ContactPage() {
                   <h3 className="font-display text-2xl font-bold text-white sm:text-3xl">
                     {t('contact.receivedTitle')}
                   </h3>
-                  <p className="mt-2 text-sm text-[#96A5BD]">
-                    {t('contact.refId')}{' '}
-                    <span className="font-mono font-bold text-[#F8B17C]">{submittedRef}</span>
-                  </p>
+                  {submittedRef === 'WHATSAPP' ? (
+                    <p className="mt-2 text-sm text-[#96A5BD]">
+                      Your enquiry is ready to send on WhatsApp to{' '}
+                      <span className="font-mono font-bold text-[#F8B17C]">{settings.phone}</span>.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm text-[#96A5BD]">
+                      {t('contact.refId')}{' '}
+                      <span className="font-mono font-bold text-[#F8B17C]">{submittedRef}</span>
+                    </p>
+                  )}
                   <button
                     onClick={() => setSubmittedRef('')}
                     className="btn-secondary mt-6"

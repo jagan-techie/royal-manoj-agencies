@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search, Package, FileText } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { isStaticHosting } from '../data/staticFallback';
+import { useSiteConfig } from '../context/SiteConfigContext';
 import { formatMoney } from '../lib/format';
 import { OrderRecord, QuotationRecord } from '../types';
 import { StatusBadge, ErrorState } from '../components/ui/Primitives';
@@ -9,6 +11,7 @@ import { useLanguage } from '../context/LanguageContext';
 
 export function OrderTrackingPage() {
   const { t } = useLanguage();
+  const { settings } = useSiteConfig();
   const [searchParams] = useSearchParams();
   const [ref, setRef] = useState(searchParams.get('ref') || '');
   const [contact, setContact] = useState('');
@@ -31,6 +34,13 @@ export function OrderTrackingPage() {
 
     const trimmed = ref.trim().toUpperCase();
     const isQuote = trimmed.startsWith('QTN-') || trimmed.startsWith('QT-');
+    if (isStaticHosting()) {
+      setError(
+        `Live online tracking is not connected on this static deployment yet. Please send reference ${trimmed || 'your order ID'} to our shop desk on WhatsApp or call ${settings.phone}${settings.secondaryPhone ? ` / ${settings.secondaryPhone}` : ''} for instant status.`
+      );
+      setLoading(false);
+      return;
+    }
     try {
       if (isQuote) {
         const res = await apiRequest<{ success: boolean; quotation: QuotationRecord }>(

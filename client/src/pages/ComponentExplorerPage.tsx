@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Layers, ShieldCheck, MessageCircle, Wrench } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { isStaticHosting, STATIC_PRODUCTS } from '../data/staticFallback';
 import { Product } from '../types';
 import { getDisplayPrice, getStockMeta, buildWhatsAppUrl, buildProductWhatsAppMessage, assetUrl } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -129,9 +130,13 @@ export function ComponentExplorerPage() {
   const [products, setProducts] = useState<Product[]>([]);
 
   useEffect(() => {
+    if (isStaticHosting()) {
+      setProducts(STATIC_PRODUCTS);
+      return;
+    }
     apiRequest<{ success: boolean; products: Product[] }>('/products', { params: { limit: 60 } })
-      .then((res) => setProducts(res.products || []))
-      .catch(() => undefined);
+      .then((res) => setProducts(res.products?.length ? res.products : STATIC_PRODUCTS))
+      .catch(() => setProducts(STATIC_PRODUCTS));
   }, []);
 
   const current = ASSEMBLIES.find((a) => a.id === activeId) || ASSEMBLIES[0];

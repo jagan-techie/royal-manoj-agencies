@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredToken, setStoredToken } from '../lib/api';
+import { isStaticHosting } from '../data/staticFallback';
 import { User, BusinessDetails } from '../types';
 
 interface AuthContextValue {
@@ -30,7 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const current = getStoredToken();
-    if (!current) {
+    if (!current || isStaticHosting()) {
       setUser(null);
       setLoading(false);
       return;

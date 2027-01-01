@@ -791,6 +791,14 @@ export function CatalogPage() {
                     showToast('Please enter your name, phone, and part name/number.', 'error');
                     return;
                   }
+                  if (isStaticHosting()) {
+                    if (waOrderUrl) {
+                      window.open(waOrderUrl, '_blank', 'noopener,noreferrer');
+                    }
+                    showToast('Opening your catalog order on WhatsApp for instant confirmation!', 'success');
+                    setOrderForm({ customerName: '', phone: '', partRef: '', quantity: '1', notes: '' });
+                    return;
+                  }
                   setSubmittingOrder(true);
                   try {
                     await apiRequest('/enquiries', {

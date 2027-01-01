@@ -21,7 +21,7 @@ import { useToast } from '../../context/ToastContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildWhatsAppUrl, assetUrl } from '../../lib/format';
 import { useFreeDrag } from '../../hooks/useFreeDrag';
-import { isStaticHosting, filterStaticProducts } from '../../data/staticFallback';
+import { isStaticHosting, filterStaticProducts, STATIC_PRODUCTS } from '../../data/staticFallback';
 import type { PanduMessage, PanduProductCard, PanduStatus } from './panduTypes';
 
 const SESSION_KEY = 'pandu_session_id';
@@ -294,7 +294,17 @@ export function PanduWidget() {
           quickReplies: ['Find Spare Parts', 'Bolero clutch plate', 'Eicher filter'],
         };
       }
-      const matches = filterStaticProducts({ q: query }).slice(0, 3);
+      const stopWords = new Set(['do', 'you', 'have', 'a', 'an', 'the', 'for', 'is', 'in', 'me', 'need', 'want', 'price', 'stock', 'available', 'availability', 'check', 'find', 'parts', 'part', 'spare', 'please', 'of', 'to', 'bolero', 'eicher', 'lorry', 'truck', 'pickup']);
+      const tokens = lower.replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !stopWords.has(w));
+      let matches = filterStaticProducts({ q: query }).slice(0, 3);
+      if (matches.length === 0 && tokens.length > 0) {
+        const scored = STATIC_PRODUCTS.map((p) => {
+          const hay = [p.name, p.partNumber, p.oemReference || '', p.category.name, p.shortDescription || '', p.description || ''].join(' ').toLowerCase();
+          const score = tokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
+          return { p, score };
+        }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+        matches = scored.slice(0, 3).map((x) => x.p);
+      }
       if (matches.length > 0) {
         return {
           id: `static-${Date.now()}`,
@@ -355,11 +365,7 @@ export function PanduWidget() {
   };
 
   const handleReset = async () => {
-    try {
-      await apiRequest('/pandu/reset', {
-        method: 'POST',
-        body: { sessionId } as unknown as BodyInit,
-      });
+    const clearLocal = () => {
       setMessages([
         {
           id: `welcome-${Date.now()}`,
@@ -370,8 +376,19 @@ export function PanduWidget() {
         },
       ]);
       showToast('Conversation cleared.', 'info');
-    } catch (err) {
-      showToast((err as Error).message, 'error');
+    };
+    if (isStaticHosting()) {
+      clearLocal();
+      return;
+    }
+    try {
+      await apiRequest('/pandu/reset', {
+        method: 'POST',
+        body: { sessionId } as unknown as BodyInit,
+      });
+      clearLocal();
+    } catch {
+      clearLocal();
     }
   };
 
@@ -381,6 +398,7 @@ export function PanduWidget() {
         m.id === msgId ? { ...m, feedback: helpful ? 'helpful' : 'not_helpful' } : m
       )
     );
+    if (isStaticHosting()) return;
     try {
       await apiRequest('/pandu/feedback', {
         method: 'POST',
@@ -392,6 +410,11 @@ export function PanduWidget() {
   };
 
   const handleUploadAttachment = async (file: File) => {
+    if (isStaticHosting()) {
+      showToast('Please send part photos directly on WhatsApp so our desk can match the exact part.', 'info');
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
     setUploadingImg(true);
     try {
       const fd = new FormData();
@@ -411,6 +434,25 @@ export function PanduWidget() {
 
   const handleSubmitHandoff = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticHosting()) {
+      const msg = `Callback Request — ${settings.businessName}\nName: ${handoffForm.name}\nPhone: ${handoffForm.phone}\nNote: ${handoffForm.message || 'Callback requested from PANDU chat window.'}`;
+      const url = buildWhatsAppUrl(settings.whatsappNumber, msg);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      setShowHandoffForm(false);
+      setHandoffForm({ name: '', phone: '', message: '' });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `handoff-${Date.now()}`,
+          role: 'assistant',
+          content: `Opening WhatsApp with your callback request for **${settings.businessName}**. You can also call us directly at **${settings.phone}**${settings.secondaryPhone ? ` / **${settings.secondaryPhone}**` : ''}.`,
+          timestamp: new Date().toISOString(),
+          quickReplies: ['Find Spare Parts', 'Contact Shop'],
+        },
+      ]);
+      showToast('Redirecting your callback request to WhatsApp.', 'success');
+      return;
+    }
     try {
       const res = await apiRequest<{ referenceNumber: string }>('/pandu/handoff', {
         method: 'POST',
